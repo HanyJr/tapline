@@ -235,6 +235,7 @@ struct Shared {
     quiet_until: Mutex<Instant>,
     recording: AtomicBool,
     rec_stop: AtomicBool,
+    stop_reason: Mutex<String>,
     ghost: Mutex<std::collections::HashMap<String, serde_json::Value>>, // ignore our own key presses reaching the global shortcuts
     tray: Mutex<Option<(MenuItem<Wry>, MenuItem<Wry>)>>,
 }
@@ -398,6 +399,7 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
         return Ok(());
     }
     sh.stop.store(false, Ordering::SeqCst);
+    sh.stop_reason.lock().unwrap().clear();
     let _ = app.global_shortcut().register(esc());
     refresh_tray(app);
 
@@ -413,18 +415,27 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
             let mut enigo = new_enigo()?;
             let screen = enigo.main_display().unwrap_or((0, 0));
             let placed: std::cell::Cell<Option<(i32, i32)>> = std::cell::Cell::new(None);
+            let near = |a: i32, b: i32| (a - b).abs() <= 2;
+            let in_corner = |x: i32, y: i32| {
+                let (w, h) = screen;
+                screen.0 > 0 && (near(x, 0) || near(x, w - 1)) && (near(y, 0) || near(y, h - 1))
+            };
+            // A mouse already resting in a corner when the run starts must not stop it:
+            // the corner only counts once the mouse has been somewhere else first.
+            let corner_armed = std::cell::Cell::new(enigo.location().map(|(x, y)| !in_corner(x, y)).unwrap_or(true));
             let stop_now = |enigo: &Enigo| -> bool {
                 if sh.stop.load(Ordering::SeqCst) {
                     return true;
                 }
-                if corner && screen.0 > 0 {
+                if corner {
                     if let Ok((x, y)) = enigo.location() {
-                        let (w, h) = screen;
-                        let near = |a: i32, b: i32| (a - b).abs() <= 2;
-                        let in_corner = (near(x, 0) || near(x, w - 1)) && (near(y, 0) || near(y, h - 1));
+                        let here = in_corner(x, y);
                         // ignore it when Tapline itself put the mouse there
                         let ours = placed.get().map(|(px, py)| near(x, px) && near(y, py)).unwrap_or(false);
-                        if in_corner && !ours {
+                        if !here {
+                            corner_armed.set(true);
+                        } else if corner_armed.get() && !ours {
+                            *sh.stop_reason.lock().unwrap() = "the mouse touched a screen corner".into();
                             sh.stop.store(true, Ordering::SeqCst);
                             return true;
                         }
@@ -537,10 +548,14 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
 
         let (kind, text, result) = match outcome {
             Ok(true) => ("done", "Done".to_string(), "done"),
-            Ok(false) => ("error", format!("Stopped after {done} of {total}"), "stopped"),
+            Ok(false) => {
+                let why = sh.stop_reason.lock().unwrap().clone();
+                let why = if why.is_empty() { String::new() } else { format!(": {why}") };
+                ("error", format!("Stopped after {done} of {total}{why}"), "stopped")
+            }
             Err(e) => ("error", e, "error"),
         };
-        if result == "error" && trigger == "watch" && sh.settings.lock().map(|s| s.notify).unwrap_or(false) {
+        if result != "done" && trigger == "watch" && sh.settings.lock().map(|s| s.notify).unwrap_or(false) {
             let _ = app.notification().builder().title("Tapline stopped").body(text.clone()).show();
         }
         emit(kind, text, done, true);
@@ -782,6 +797,9 @@ fn stop_watch(app: &AppHandle) {
 
 fn stop_everything(app: &AppHandle) {
     let sh = app.state::<Arc<Shared>>();
+    if sh.running.load(Ordering::SeqCst) {
+        *sh.stop_reason.lock().unwrap() = "you pressed Esc".into();
+    }
     sh.stop.store(true, Ordering::SeqCst);
     sh.rec_stop.store(true, Ordering::SeqCst);
     stop_watch(app);
@@ -792,6 +810,7 @@ fn toggle_run(app: &AppHandle) {
     if sh.recording.load(Ordering::SeqCst) {
         sh.rec_stop.store(true, Ordering::SeqCst);
     } else if sh.running.load(Ordering::SeqCst) {
+        *sh.stop_reason.lock().unwrap() = "you pressed your start/stop key".into();
         sh.stop.store(true, Ordering::SeqCst);
     } else if let Err(e) = start_run(app, "hotkey") {
         let _ = app.emit("progress", Progress { kind: "error", text: e, done: 0, total: 0, finished: true, trigger: "hotkey".into() });
@@ -1039,6 +1058,7 @@ fn run(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn stop(sh: Sh) {
+    *sh.stop_reason.lock().unwrap() = "you pressed Stop".into();
     sh.stop.store(true, Ordering::SeqCst);
 }
 
@@ -1462,6 +1482,7 @@ pub fn run_app() {
                 quiet_until: Mutex::new(Instant::now()),
                 recording: AtomicBool::new(false),
                 rec_stop: AtomicBool::new(false),
+                stop_reason: Mutex::new(String::new()),
                 ghost: Mutex::new(Default::default()),
                 tray: Mutex::new(None),
             });
@@ -1517,6 +1538,33 @@ pub fn run_app() {
             }
             tray.build(app)?;
             refresh_tray(&handle);
+            #[cfg(debug_assertions)]
+            if std::env::var("TAPLINE_SELFTEST").is_ok() {
+                // Self-test: start a run from a background thread, exactly like Watch does.
+                let h = handle.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_secs(3));
+                    {
+                        let sh = h.state::<Arc<Shared>>();
+                        let mut s = sh.settings.lock().unwrap();
+                        let id = s.active.clone();
+                        let p = s.presets.iter_mut().find(|p| p.id == id).unwrap();
+                        p.steps[0].x = Some(300);
+                        p.steps[0].y = Some(300);
+                        p.rounds = 1;
+                    }
+                    if let Ok(mut e) = new_enigo() {
+                        let _ = e.move_mouse(0, 0, Coordinate::Abs); // mouse resting in a corner
+                    }
+                    thread::sleep(Duration::from_millis(300));
+                    eprintln!("SELFTEST start_run -> {:?}", start_run(&h, "watch"));
+                    thread::sleep(Duration::from_secs(3));
+                    let sh = h.state::<Arc<Shared>>();
+                    let log = sh.log.lock().unwrap().last().map(|e| format!("{} {}/{}", e.result, e.done, e.total));
+                    eprintln!("SELFTEST running={} last_log={:?}", sh.running.load(Ordering::SeqCst), log);
+                    h.exit(0);
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -236,6 +236,8 @@ struct Shared {
     recording: AtomicBool,
     rec_stop: AtomicBool,
     stop_reason: Mutex<String>,
+    update_url: Mutex<Option<String>>,
+    update_item: Mutex<Option<MenuItem<Wry>>>,
     ghost: Mutex<std::collections::HashMap<String, serde_json::Value>>, // ignore our own key presses reaching the global shortcuts
     tray: Mutex<Option<(MenuItem<Wry>, MenuItem<Wry>)>>,
 }
@@ -402,6 +404,7 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
     sh.stop_reason.lock().unwrap().clear();
     let _ = app.global_shortcut().register(esc());
     refresh_tray(app);
+    let screens = screen_rects(app);
 
     let app = app.clone();
     let trigger = trigger.to_string();
@@ -413,13 +416,9 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
         let mut done = 0u32;
         let outcome: Result<bool, String> = (|| {
             let mut enigo = new_enigo()?;
-            let screen = enigo.main_display().unwrap_or((0, 0));
             let placed: std::cell::Cell<Option<(i32, i32)>> = std::cell::Cell::new(None);
             let near = |a: i32, b: i32| (a - b).abs() <= 2;
-            let in_corner = |x: i32, y: i32| {
-                let (w, h) = screen;
-                screen.0 > 0 && (near(x, 0) || near(x, w - 1)) && (near(y, 0) || near(y, h - 1))
-            };
+            let in_corner = |x: i32, y: i32| !screens.is_empty() && at_outer_corner(&screens, x, y);
             // A mouse already resting in a corner when the run starts must not stop it:
             // the corner only counts once the mouse has been somewhere else first.
             let corner_armed = std::cell::Cell::new(enigo.location().map(|(x, y)| !in_corner(x, y)).unwrap_or(true));
@@ -568,6 +567,53 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Put the mouse at a screen position. On Windows this uses SetCursorPos, which understands
+/// every connected screen; the generic absolute move only maps onto the main screen.
+fn move_to(enigo: &mut Enigo, x: i32, y: i32) -> Result<(), enigo::InputError> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = &enigo;
+        let ok = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) };
+        if ok == 0 {
+            return Err(enigo::InputError::Simulate("could not move the mouse"));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        enigo.move_mouse(x, y, Coordinate::Abs)
+    }
+}
+
+/// Every connected screen as (x, y, width, height), in the same coordinates as the mouse.
+fn screen_rects(app: &AppHandle) -> Vec<(i32, i32, i32, i32)> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let (p, z) = (m.position(), m.size());
+            if cfg!(target_os = "macos") {
+                let k = m.scale_factor();
+                ((p.x as f64 / k) as i32, (p.y as f64 / k) as i32, (z.width as f64 / k) as i32, (z.height as f64 / k) as i32)
+            } else {
+                (p.x, p.y, z.width as i32, z.height as i32)
+            }
+        })
+        .collect()
+}
+
+/// True at an outer corner of the screen layout: the corner of a screen with no other
+/// screen beyond it, so the meeting point of two screens doesn't count.
+fn at_outer_corner(screens: &[(i32, i32, i32, i32)], x: i32, y: i32) -> bool {
+    let inside = |px: i32, py: i32| screens.iter().any(|&(sx, sy, sw, sh)| px >= sx && px < sx + sw && py >= sy && py < sy + sh);
+    screens.iter().any(|&(sx, sy, sw, sh)| {
+        let corners = [(sx, sy, -1, -1), (sx + sw - 1, sy, 1, -1), (sx, sy + sh - 1, -1, 1), (sx + sw - 1, sy + sh - 1, 1, 1)];
+        corners.iter().any(|&(cx, cy, dx, dy)| {
+            (x - cx).abs() <= 2 && (y - cy).abs() <= 2 && !inside(cx + dx * 6, cy) && !inside(cx, cy + dy * 6)
+        })
+    })
+}
+
 fn click_at(enigo: &mut Enigo, st: &Step, placed: &std::cell::Cell<Option<(i32, i32)>>, stop: &AtomicBool) -> Result<(), enigo::InputError> {
     let (tx, ty) = (st.x.unwrap_or(0), st.y.unwrap_or(0));
     if st.travel_ms > 0 {
@@ -582,11 +628,11 @@ fn click_at(enigo: &mut Enigo, st: &Step, placed: &std::cell::Cell<Option<(i32, 
             let e = t * t * (3.0 - 2.0 * t); // ease in and out
             let x = sx as f64 + (tx - sx) as f64 * e;
             let y = sy as f64 + (ty - sy) as f64 * e;
-            enigo.move_mouse(x.round() as i32, y.round() as i32, Coordinate::Abs)?;
+            move_to(enigo, x.round() as i32, y.round() as i32)?;
             thread::sleep(each);
         }
     }
-    enigo.move_mouse(tx, ty, Coordinate::Abs)?;
+    move_to(enigo, tx, ty)?;
     placed.set(Some((tx, ty)));
     thread::sleep(Duration::from_millis(40));
     match st.button.as_str() {
@@ -990,8 +1036,15 @@ async fn start_snip(app: AppHandle) -> Result<(), String> {
         .shadow(false)
         .position(pos.x as f64 / scale, pos.y as f64 / scale)
         .inner_size(size.width as f64 / scale, size.height as f64 / scale)
-        .focused(true)
+        .visible(false)
         .build()
+        .map(|w| {
+            // exact pixels on this screen, even when screens use different scaling
+            let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
+            let _ = w.set_size(tauri::PhysicalSize::new(size.width, size.height));
+            let _ = w.show();
+            let _ = w.set_focus();
+        })
         .map_err(|e| {
             show_main(&app);
             format!("Could not open the area picker: {e}")
@@ -1332,9 +1385,13 @@ async fn preview_steps(app: AppHandle) -> Result<usize, String> {
             .focused(false)
             .position(p.x as f64 / k, p.y as f64 / k)
             .inner_size(z.width as f64 / k, z.height as f64 / k)
+            .visible(false)
             .build()
             .map_err(|e| format!("Could not show the preview: {e}"))?;
+        let _ = w.set_position(tauri::PhysicalPosition::new(p.x, p.y));
+        let _ = w.set_size(tauri::PhysicalSize::new(z.width, z.height));
         let _ = w.set_ignore_cursor_events(true);
+        let _ = w.show();
         opened.push(label);
     }
     let app2 = app.clone();
@@ -1400,6 +1457,19 @@ fn close_mini(app: AppHandle, open_main: bool) {
     close_all(&app, "mini-");
     if open_main {
         show_main(&app);
+    }
+}
+
+/// Called by the window when GitHub has a newer version, so the tray can offer it too.
+#[tauri::command]
+fn set_update(sh: Sh, version: String, url: String) {
+    if !url.starts_with("https://github.com/HanyJr/tapline") {
+        return;
+    }
+    *sh.update_url.lock().unwrap() = Some(url);
+    if let Some(item) = sh.update_item.lock().unwrap().as_ref() {
+        let _ = item.set_text(format!("Update to {version}"));
+        let _ = item.set_enabled(true);
     }
 }
 
@@ -1483,6 +1553,8 @@ pub fn run_app() {
                 recording: AtomicBool::new(false),
                 rec_stop: AtomicBool::new(false),
                 stop_reason: Mutex::new(String::new()),
+                update_url: Mutex::new(None),
+                update_item: Mutex::new(None),
                 ghost: Mutex::new(Default::default()),
                 tray: Mutex::new(None),
             });
@@ -1499,9 +1571,11 @@ pub fn run_app() {
             let run_i = MenuItem::with_id(app, "run", "Run", true, None::<&str>)?;
             let watch_i = MenuItem::with_id(app, "watch", "Turn Watch on", true, None::<&str>)?;
             let mini_i = MenuItem::with_id(app, "mini", "Mini bar", true, None::<&str>)?;
+            let upd_i = MenuItem::with_id(app, "update", "Tapline is up to date", false, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit Tapline", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &mini_i, &run_i, &watch_i, &sep, &quit_i])?;
+            let menu = Menu::with_items(app, &[&show_i, &mini_i, &run_i, &watch_i, &sep, &upd_i, &quit_i])?;
+            *shared.update_item.lock().unwrap() = Some(upd_i.clone());
             *shared.tray.lock().unwrap() = Some((run_i.clone(), watch_i.clone()));
 
             let mut tray = TrayIconBuilder::with_id("main")
@@ -1521,6 +1595,12 @@ pub fn run_app() {
                         } else if let Err(e) = start_watch(app) {
                             show_main(app);
                             emit_watch(app, WatchStatus { on: false, state: "error", text: e, diff: None, matched: false });
+                        }
+                    }
+                    "update" => {
+                        let url = app.state::<Arc<Shared>>().update_url.lock().unwrap().clone();
+                        if let Some(u) = url {
+                            let _ = app.opener().open_url(u, None::<&str>);
                         }
                     }
                     "quit" => app.exit(0),
@@ -1592,6 +1672,7 @@ pub fn run_app() {
             show_mini,
             close_mini,
             copy_text,
+            set_update,
             run,
             stop,
             set_watch,
@@ -1601,4 +1682,50 @@ pub fn run_app() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tapline");
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::at_outer_corner;
+
+    // main screen 1920x1080 at 0,0; second screen 1920x1080 to its right
+    const SIDE: [(i32, i32, i32, i32); 2] = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)];
+
+    #[test]
+    fn outer_corners_count() {
+        assert!(at_outer_corner(&SIDE, 0, 0));
+        assert!(at_outer_corner(&SIDE, 3839, 0));
+        assert!(at_outer_corner(&SIDE, 0, 1079));
+        assert!(at_outer_corner(&SIDE, 3839, 1079));
+    }
+
+    #[test]
+    fn where_screens_meet_is_not_a_corner() {
+        assert!(!at_outer_corner(&SIDE, 1919, 0));
+        assert!(!at_outer_corner(&SIDE, 1920, 0));
+        assert!(!at_outer_corner(&SIDE, 1919, 1079));
+    }
+
+    #[test]
+    fn middle_and_edges_are_not_corners() {
+        assert!(!at_outer_corner(&SIDE, 960, 540));
+        assert!(!at_outer_corner(&SIDE, 1000, 0));
+        assert!(!at_outer_corner(&SIDE, 0, 500));
+    }
+
+    #[test]
+    fn second_screen_on_the_left_with_negative_coordinates() {
+        let left = [(0, 0, 1920, 1080), (-1280, 0, 1280, 1024)];
+        assert!(at_outer_corner(&left, -1280, 0));
+        assert!(!at_outer_corner(&left, -1, 0)); // meeting point
+        assert!(at_outer_corner(&left, -1280, 1023));
+    }
+
+    #[test]
+    fn stacked_screens_and_different_sizes() {
+        let stacked = [(0, 0, 1920, 1080), (0, -900, 1600, 900)];
+        assert!(at_outer_corner(&stacked, 0, -900));
+        assert!(!at_outer_corner(&stacked, 0, -1)); // top-left of main is covered by the screen above
+        assert!(at_outer_corner(&stacked, 1919, 0)); // main screen sticks out past the smaller one
+    }
 }

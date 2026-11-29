@@ -111,6 +111,10 @@ input{font:inherit;color:var(--text)}
 .sw[aria-checked=true]{border-color:var(--text)}
 .codebox{width:100%;min-height:110px;border-radius:var(--r-md);border:1px solid var(--border);background:var(--raised);color:var(--text);padding:10px 12px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical;word-break:break-all;user-select:text;-webkit-user-select:text}
 .codebox:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+@media(max-width:470px){.brand small{display:none}}
+.upd-badge{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:99px;border:0;background:var(--accent);color:var(--on-accent);font:700 12px var(--font);white-space:nowrap;cursor:pointer}
+.upd-badge i{width:7px;height:7px;border-radius:50%;background:currentColor;animation:pulse 1.4s infinite}
+.tabdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--danger);margin-left:6px;vertical-align:middle}
 .recdot{width:10px;height:10px;border-radius:50%;background:var(--danger);flex:none}
 .recording .recdot{animation:pulse 1s infinite}
 .step{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px;display:grid;gap:10px}
@@ -148,6 +152,7 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
   <header>
     <img src="logo.png" alt="">
     <div class="brand">Tapline<small>Click. Enter. Repeat.</small></div>
+    <button class="upd-badge" type="button" id="updBadge" hidden title="A new version of Tapline is ready"><i></i><span id="updBadgeText">Update</span></button>
     <div class="dd" id="presetDD"></div>
     <button class="btn icon ghost" type="button" id="miniBtn" aria-label="Switch to the mini bar" title="Mini bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="6" rx="3"/></svg></button>
   </header>
@@ -156,7 +161,7 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
     <button role="tab" id="tab-run" aria-controls="run" aria-selected="true">Run</button>
     <button role="tab" id="tab-steps" aria-controls="steps" aria-selected="false" tabindex="-1">Steps</button>
     <button role="tab" id="tab-watch" aria-controls="watch" aria-selected="false" tabindex="-1">Watch</button>
-    <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1">Settings</button>
+    <button role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1">Settings<span class="tabdot" id="setDot" hidden aria-label="Update available"></span></button>
   </nav>
   <main>
     <!-- RUN -->
@@ -299,7 +304,7 @@ const mock = (() => {
   let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10 } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
   let log = [], running = false, stopF = false, watching = false;
   return {
-    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.3.2", autostart: false, running, watching, log, hotkey_ok: true }),
+    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.3.0", autostart: false, running, watching, log, hotkey_ok: true }),
     save_settings: async ({ settings }) => { st = structuredClone(settings); return structuredClone(st); },
     capture_position: async () => [640 + Math.round(Math.random() * 300), 200 + Math.round(Math.random() * 200)],
     watch_probe: async () => ({ diff: .04, matched: true, covered: false }),
@@ -318,7 +323,7 @@ const mock = (() => {
     stop: async () => { stopF = true; },
     set_watch: async ({ on }) => { if (on && !st.presets.find(p => p.id === st.active).watch.grid.length) throw "Select the area to watch first"; watching = on; fire("watch", on ? { on: true, state: "armed", text: "Watching for the snapshot", diff: .62, matched: false } : { on: false, state: "off", text: "Watch is off", diff: null, matched: false }); },
     preview_steps: async () => st.presets.find(p => p.id === st.active).steps.filter(s => s.kind === "click" && s.x != null).length || Promise.reject("No click spots to show yet"),
-    show_mini: async () => {}, copy_text: async () => {},
+    show_mini: async () => {}, copy_text: async () => {}, set_update: async () => {},
     set_autostart: async ({ on }) => on, clear_log: async () => { log = []; }, open_url: async () => {},
   };
 })();
@@ -704,11 +709,17 @@ async function checkUpdates(manual) {
     const r = await fetch("https://api.github.com/repos/HanyJr/tapline/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
     if (!r.ok) throw new Error("no release");
     const j = await r.json(); const latest = String(j.tag_name || "").replace(/^v/, "");
-    if (latest && newer(latest, ver)) { updUrl = j.html_url || updUrl; $("updateText").textContent = `Tapline ${latest} is available`; $("update").hidden = false; if (manual) { $("updMsg").textContent = `Version ${latest} is available.`; $("updMsg").className = "hint ok-text"; } }
+    if (latest && newer(latest, ver)) {
+      updUrl = j.html_url || updUrl; $("updateText").textContent = `Tapline ${latest} is available`; $("update").hidden = false;
+      $("updBadge").hidden = false; $("updBadgeText").textContent = "Update"; $("updBadge").title = `Tapline ${latest} is ready to download`; $("setDot").hidden = false;
+      $("updMsg").textContent = `Version ${latest} is available. Download it and install it over this one; your settings stay.`; $("updMsg").className = "hint ok-text";
+      call("set_update", { version: latest, url: updUrl }).catch(() => {});
+    }
     else if (manual) { $("updMsg").textContent = "You have the latest version."; $("updMsg").className = "hint"; }
   } catch { if (manual) { $("updMsg").textContent = "Couldn't check right now. Try again later."; $("updMsg").className = "hint err-text"; } }
 }
 $("updateBtn").addEventListener("click", () => call("open_url", { url: updUrl }));
+$("updBadge").addEventListener("click", () => call("open_url", { url: updUrl }));
 $("checkUpd").addEventListener("click", () => checkUpdates(true));
 
 // ---------- tabs ----------
@@ -738,7 +749,9 @@ function chime() {
   render(); setWatchStatus({ on: watching, state: watching ? "armed" : "off", text: watching ? "Watching for the snapshot" : "Watch is off" });
   $("recMac").hidden = plat !== "mac";
   if (!all.hotkey_ok) { toast(`${S.hotkey} couldn't be set up. Pick another key here.`); }
-  checkUpdates(false); setInterval(() => checkUpdates(false), 6 * 3600 * 1000);
+  checkUpdates(false); setInterval(() => checkUpdates(false), 2 * 3600 * 1000);
+  let lastCheck = Date.now();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastCheck > 10 * 60 * 1000) { lastCheck = Date.now(); checkUpdates(false); } });
 })();
 }
 </script>

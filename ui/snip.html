@@ -15,12 +15,17 @@
     border: 1px solid rgba(212, 168, 75, .5); padding: 10px 16px; border-radius: 12px; box-shadow: 0 12px 30px rgba(0,0,0,.4);
     white-space: nowrap; pointer-events: none; }
   #tip b { color: #e0b85c; }
+  #cancel { position: fixed; top: 24px; right: 24px; min-height: 40px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+    background: #0e1b2c; color: #e7ecf2; border: 1px solid rgba(169,182,198,.35); font: inherit; }
+  #cancel:hover { border-color: #e0b85c; }
+  #cancel:focus-visible { outline: 2px solid #e0b85c; outline-offset: 2px; }
   kbd { font: 600 12px inherit; border: 1px solid rgba(169,182,198,.35); border-radius: 5px; padding: 1px 6px; margin: 0 2px; }
 </style>
 </head>
 <body>
 <div id="tint"></div>
 <div id="box"><span id="size"></span></div>
+<button id="cancel" type="button">Cancel</button>
 <div id="tip"><b>Drag</b> around the area to watch, or <b>click</b> one spot · <kbd>Esc</kbd> cancel</div>
 <script>
 {
@@ -35,10 +40,13 @@
     size.textContent = `${Math.round(r.w)} × ${Math.round(r.h)}`;
     size.style.top = r.y < 34 ? (r.h + 6) + "px" : "-30px";
   };
-  addEventListener("mousedown", e => { if (e.button !== 0 || done) return; start = { x: e.clientX, y: e.clientY }; });
+  const cancel = () => { if (done) return; done = true; call("snip_cancel"); };
+  document.getElementById("cancel").addEventListener("click", cancel);
+  document.getElementById("cancel").addEventListener("mousedown", e => e.stopPropagation());
+  addEventListener("mousedown", e => { if (e.button !== 0 || done || e.target.id === "cancel") return; start = { x: e.clientX, y: e.clientY }; });
   addEventListener("mousemove", e => { if (start) draw(rect(start, { x: e.clientX, y: e.clientY })); });
   addEventListener("mouseup", e => {
-    if (!start || done) return;
+    if (!start || done || e.target.id === "cancel") return;
     done = true;
     let r = rect(start, { x: e.clientX, y: e.clientY });
     if (r.w < 4 || r.h < 4) r = { x: start.x, y: start.y, w: 1, h: 1 }; // a click = one spot
@@ -46,7 +54,7 @@
     document.body.style.opacity = "0";
     call("snip_done", r).catch(() => call("snip_cancel"));
   });
-  addEventListener("keydown", e => { if (e.key === "Escape" && !done) { done = true; call("snip_cancel"); } });
+  addEventListener("keydown", e => { if (e.key === "Escape") cancel(); });
   addEventListener("contextmenu", e => e.preventDefault());
   window.focus();
 }

@@ -874,6 +874,26 @@ fn watch_spot(app: AppHandle, sh: Sh) -> Result<Watch, String> {
     Ok(w)
 }
 
+// ---------------------------------------------------------------- helper windows
+
+static WIN_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// A fresh window label each time. Windows keeps a closed window's name for a moment,
+/// so reusing one name can fail with "a webview with label ... already exists".
+fn fresh_label(prefix: &str) -> String {
+    format!("{prefix}-{}", WIN_SEQ.fetch_add(1, Ordering::SeqCst))
+}
+
+fn windows_with(app: &AppHandle, prefix: &str) -> Vec<tauri::WebviewWindow> {
+    app.webview_windows().into_iter().filter(|(l, _)| l.starts_with(prefix)).map(|(_, w)| w).collect()
+}
+
+fn close_all(app: &AppHandle, prefix: &str) {
+    for w in windows_with(app, prefix) {
+        let _ = w.close();
+    }
+}
+
 // ---------------------------------------------------------------- snip an area
 
 #[tauri::command]
@@ -881,9 +901,7 @@ async fn start_snip(app: AppHandle) -> Result<(), String> {
     if !pixel::has_permission(true) {
         return Err("Allow Tapline under Privacy & Security, Screen Recording, then reopen it".into());
     }
-    if let Some(old) = app.get_webview_window("snip") {
-        let _ = old.close();
-    }
+    close_all(&app, "snip-");
     let cur = app.cursor_position().map_err(|e| e.to_string())?;
     let mon = app
         .monitor_from_point(cur.x, cur.y)
@@ -897,7 +915,7 @@ async fn start_snip(app: AppHandle) -> Result<(), String> {
         let _ = main.hide();
     }
     thread::sleep(Duration::from_millis(150));
-    WebviewWindowBuilder::new(&app, "snip", WebviewUrl::App("snip.html".into()))
+    WebviewWindowBuilder::new(&app, &fresh_label("snip"), WebviewUrl::App("snip.html".into()))
         .title("Select area")
         .decorations(false)
         .transparent(true)
@@ -917,17 +935,16 @@ async fn start_snip(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn snip_cancel(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("snip") {
-        let _ = w.close();
-    }
+fn snip_cancel(app: AppHandle, window: tauri::WebviewWindow) {
+    let _ = window.close();
+    close_all(&app, "snip-");
     show_main(&app);
 }
 
 /// Called by the area picker with the box in its own (CSS pixel) coordinates.
 #[tauri::command]
-fn snip_done(app: AppHandle, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
-    let win = app.get_webview_window("snip").ok_or("Area picker closed")?;
+fn snip_done(app: AppHandle, window: tauri::WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
+    let win = window;
     let pos = win.outer_position().map_err(|e| e.to_string())?;
     let scale = win.scale_factor().map_err(|e| e.to_string())?;
     let _ = win.close();
@@ -1223,6 +1240,7 @@ async fn preview_steps(app: AppHandle) -> Result<usize, String> {
         return Err("No click spots to show yet".into());
     }
     let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    close_all(&app, "ghost-");
     let mut opened = Vec::new();
     for (mi, m) in monitors.iter().enumerate() {
         let here: Vec<serde_json::Value> = spots
@@ -1232,10 +1250,7 @@ async fn preview_steps(app: AppHandle) -> Result<usize, String> {
         if here.is_empty() {
             continue;
         }
-        let label = format!("ghost-{mi}");
-        if let Some(old) = app.get_webview_window(&label) {
-            let _ = old.close();
-        }
+        let label = fresh_label(&format!("ghost-{mi}"));
         sh.ghost.lock().unwrap().insert(label.clone(), serde_json::json!({ "spots": here, "accent": accent }));
         let k = m.scale_factor();
         let (p, z) = (m.position(), m.size());
@@ -1276,7 +1291,7 @@ fn ghost_data(window: tauri::WebviewWindow, sh: Sh) -> serde_json::Value {
 // ---------------------------------------------------------------- mini bar
 
 fn open_mini(app: &AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("mini") {
+    if let Some(w) = windows_with(app, "mini-").into_iter().next() {
         let _ = w.show();
         let _ = w.set_focus();
     } else {
@@ -1289,7 +1304,7 @@ fn open_mini(app: &AppHandle) -> Result<(), String> {
                 ((m.position().x as f64 + m.size().width as f64) / k - 360.0, m.position().y as f64 / k + 48.0)
             })
             .unwrap_or((40.0, 40.0));
-        WebviewWindowBuilder::new(app, "mini", WebviewUrl::App("mini.html".into()))
+        WebviewWindowBuilder::new(app, &fresh_label("mini"), WebviewUrl::App("mini.html".into()))
             .title("Tapline")
             .decorations(false)
             .transparent(true)
@@ -1315,9 +1330,7 @@ async fn show_mini(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn close_mini(app: AppHandle, open_main: bool) {
-    if let Some(w) = app.get_webview_window("mini") {
-        let _ = w.close();
-    }
+    close_all(&app, "mini-");
     if open_main {
         show_main(&app);
     }

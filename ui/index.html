@@ -299,10 +299,10 @@ const mock = (() => {
   let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10 } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
   let log = [], running = false, stopF = false, watching = false;
   return {
-    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.3.0", autostart: false, running, watching, log, hotkey_ok: true }),
+    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.3.2", autostart: false, running, watching, log, hotkey_ok: true }),
     save_settings: async ({ settings }) => { st = structuredClone(settings); return structuredClone(st); },
     capture_position: async () => [640 + Math.round(Math.random() * 300), 200 + Math.round(Math.random() * 200)],
-    watch_probe: async () => ({ diff: .04, matched: true }),
+    watch_probe: async () => ({ diff: .04, matched: true, covered: false }),
     watch_spot: async () => { const p = st.presets.find(p => p.id === st.active); Object.assign(p.watch, { x: 812, y: 244, w: 1, h: 1, grid: [[200, 60, 50]], gw: 1, gh: 1 }); fire("snipped"); return p.watch; },
     start_snip: async () => { setTimeout(() => { const p = st.presets.find(p => p.id === st.active); const gw = 40, gh = 9; const grid = []; for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grid.push(x > 30 && y > 1 && y < 7 ? [200, 60, 50] : x < 26 && y > 2 && y < 6 ? [60, 80, 110] : [238, 236, 230]); Object.assign(p.watch, { x: 640, y: 210, w: 180, h: 40, grid, gw, gh }); fire("snipped"); }, 300); },
     snip_cancel: async () => {}, snip_done: async () => {},
@@ -527,7 +527,8 @@ $("spotBtn").addEventListener("click", async () => {
   try { await countdown(t => trigMsg(t), "the spot"); await call("watch_spot"); } catch (e) { trigMsg(String(e), "err"); }
   $("spotBtn").disabled = false; picking = false;
 });
-on("snipped", async () => { S = (await call("get_all")).settings; renderWatchSetup(); trigMsg("Saved. Turn Watch on whenever you're ready.", "ok"); });
+let justSnipped = false;
+on("snipped", async () => { S = (await call("get_all")).settings; renderWatchSetup(); trigMsg("Saved. Turn Watch on whenever you're ready.", "ok"); justSnipped = true; });
 on("snip_error", ({ payload }) => trigMsg(String(payload), "err"));
 async function toggleWatch() {
   try { await save(true); await call("set_watch", { on: !watching }); }
@@ -556,7 +557,12 @@ function setWatchStatus(w) {
 setInterval(async () => {
   if ($("watch").hidden || watching || picking) return;
   const w = P().watch; if (!w.grid || !w.grid.length) { $("liveText").textContent = "Select an area first"; $("liveText").className = "muted"; $("liveDiff").textContent = ""; $("liveBar").style.width = "0"; return; }
-  try { const r = await call("watch_probe"); showLive(r.diff, r.matched); }
+  try {
+    const r = await call("watch_probe");
+    if (r.covered) { $("liveText").textContent = "Tapline's window is covering the area. Move it away, or use the mini bar."; $("liveText").className = "err-text"; $("liveDiff").textContent = ""; $("liveBar").style.width = "0"; return; }
+    showLive(r.diff, r.matched);
+    if (justSnipped) { justSnipped = false; if (r.diff > .2) trigMsg(`The area already looks ${Math.round(r.diff * 100)}% different from the snapshot. Something in it keeps changing, or something was in front of it. Try Select again with a smaller area.`, "err"); }
+  }
   catch (e) { $("liveText").textContent = String(e); $("liveText").className = "err-text"; }
 }, 700);
 addEventListener("resize", () => { if (S) drawSnap(); });

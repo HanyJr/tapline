@@ -591,6 +591,32 @@ fn trim(v: f64) -> String {
     s.trim_end_matches(".0").to_string()
 }
 
+/// Screen rectangles of Tapline's own visible windows (main window and mini bar).
+fn own_rects(app: &AppHandle) -> Vec<(i32, i32, i32, i32)> {
+    app.webview_windows()
+        .into_iter()
+        .filter(|(l, _)| l == "main" || l.starts_with("mini-"))
+        .filter_map(|(_, w)| {
+            if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+                return None;
+            }
+            let p = w.outer_position().ok()?;
+            let z = w.outer_size().ok()?;
+            let k = if cfg!(target_os = "macos") { w.scale_factor().unwrap_or(1.0) } else { 1.0 };
+            Some(((p.x as f64 / k) as i32, (p.y as f64 / k) as i32, (z.width as f64 / k) as i32, (z.height as f64 / k) as i32))
+        })
+        .collect()
+}
+
+/// True when one of Tapline's own windows sits on top of the watched area.
+fn covers_area(app: &AppHandle, w: &Watch) -> bool {
+    let (Some(x), Some(y)) = (w.x, w.y) else { return false };
+    let (ax2, ay2) = (x + w.w.max(1), y + w.h.max(1));
+    own_rects(app).iter().any(|&(rx, ry, rw, rh)| x < rx + rw && ax2 > rx && y < ry + rh && ay2 > ry)
+}
+
+const COVERED: &str = "Tapline's window is covering the watched area. Move it away, or use the mini bar.";
+
 // ---------------------------------------------------------------- watch mode
 
 #[derive(Clone, Serialize)]
@@ -616,6 +642,9 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
     if !pixel::has_permission(true) {
         return Err("Allow Tapline under Privacy & Security, Screen Recording, then reopen it".into());
     }
+    if covers_area(app, w) {
+        return Err(COVERED.into());
+    }
     w.probe()?;
 
     let gen = sh.watch_gen.fetch_add(1, Ordering::SeqCst) + 1;
@@ -631,6 +660,13 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
         let mut errors = 0u32;
         let mut phase = "armed";
         let mut cool_until = Instant::now();
+        let mut failed = false;
+        let fail = |text: String, diff: Option<f64>| {
+            if sh.watch_gen.load(Ordering::SeqCst) == gen {
+                sh.watching.store(false, Ordering::SeqCst);
+            }
+            emit_watch(&app, WatchStatus { on: false, state: "error", text, diff, matched: false });
+        };
 
         while alive() {
             let (w, sound_notify, name) = {
@@ -643,11 +679,18 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
             if !w.ready() {
                 break;
             }
+            if covers_area(&app, &w) {
+                hits = 0;
+                emit_watch(&app, WatchStatus { on: true, state: "reset", text: COVERED.into(), diff: None, matched: false });
+                thread::sleep(Duration::from_millis(400));
+                continue;
+            }
             match w.probe() {
                 Err(e) => {
                     errors += 1;
                     if errors >= 8 {
-                        emit_watch(&app, WatchStatus { on: false, state: "error", text: e, diff: None, matched: false });
+                        fail(e, None);
+                        failed = true;
                         break;
                     }
                 }
@@ -668,7 +711,8 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
                                         }
                                     }
                                     Err(e) => {
-                                        emit_watch(&app, WatchStatus { on: false, state: "error", text: e, diff: Some(d), matched });
+                                        fail(format!("Watch stopped: {e}"), Some(d));
+                                        failed = true;
                                         break;
                                     }
                                 }
@@ -718,7 +762,7 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
         // only the newest watcher may switch Watch off
         if sh.watch_gen.load(Ordering::SeqCst) == gen {
             let was_on = sh.watching.swap(false, Ordering::SeqCst);
-            if was_on {
+            if was_on && !failed {
                 emit_watch(&app, WatchStatus { on: false, state: "off", text: "Watch is off".into(), diff: None, matched: false });
             }
             refresh_tray(&app);
@@ -839,10 +883,11 @@ fn capture_position() -> Result<(i32, i32), String> {
 struct Probe {
     diff: f64,
     matched: bool,
+    covered: bool,
 }
 
 #[tauri::command]
-fn watch_probe(sh: Sh) -> Result<Probe, String> {
+fn watch_probe(app: AppHandle, sh: Sh) -> Result<Probe, String> {
     if !pixel::has_permission(false) {
         return Err("Screen Recording permission needed".into());
     }
@@ -850,8 +895,9 @@ fn watch_probe(sh: Sh) -> Result<Probe, String> {
     if !w.ready() {
         return Err("No area selected".into());
     }
+    let covered = covers_area(&app, &w);
     let (diff, matched) = w.probe()?;
-    Ok(Probe { diff, matched })
+    Ok(Probe { diff, matched, covered })
 }
 
 /// Save one spot under the mouse as a 1 x 1 snapshot.
@@ -947,6 +993,7 @@ fn snip_done(app: AppHandle, window: tauri::WebviewWindow, x: f64, y: f64, w: f6
     let win = window;
     let pos = win.outer_position().map_err(|e| e.to_string())?;
     let scale = win.scale_factor().map_err(|e| e.to_string())?;
+    let _ = win.hide();
     let _ = win.close();
     // Windows works in physical pixels, macOS in points
     let (sx, sy, sw, sh_) = if cfg!(target_os = "macos") {
@@ -958,7 +1005,7 @@ fn snip_done(app: AppHandle, window: tauri::WebviewWindow, x: f64, y: f64, w: f6
     let (aw, ah) = ((sw.round() as i32).clamp(1, 1600), (sh_.round() as i32).clamp(1, 1200));
     let app2 = app.clone();
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(250)); // let the picker disappear first
+        thread::sleep(Duration::from_millis(600)); // let the picker fully disappear so it isn't in the snapshot
         let sh = app2.state::<Arc<Shared>>();
         let result = pixel::read_area(ax, ay, aw, ah).map(|(px, pw, ph)| pixel::fingerprint(&px, pw, ph, 40));
         match result {

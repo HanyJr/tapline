@@ -1647,9 +1647,10 @@ pub fn run_app() {
             let watch_i = MenuItem::with_id(app, "watch", "Turn Watch on", true, None::<&str>)?;
             let mini_i = MenuItem::with_id(app, "mini", "Mini bar", true, None::<&str>)?;
             let upd_i = MenuItem::with_id(app, "update", "Tapline is up to date", false, None::<&str>)?;
+            let check_i = MenuItem::with_id(app, "check", "Check for updates", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_i = MenuItem::with_id(app, "quit", "Quit Tapline", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &mini_i, &run_i, &watch_i, &sep, &upd_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&show_i, &mini_i, &run_i, &watch_i, &sep, &upd_i, &check_i, &quit_i])?;
             *shared.update_item.lock().unwrap() = Some(upd_i.clone());
             *shared.tray.lock().unwrap() = Some((run_i.clone(), watch_i.clone()));
 
@@ -1671,6 +1672,10 @@ pub fn run_app() {
                             show_main(app);
                             emit_watch(app, WatchStatus { on: false, state: "error", text: e, diff: None, matched: false });
                         }
+                    }
+                    "check" => {
+                        show_main(app);
+                        let _ = app.emit("check-updates", ());
                     }
                     "update" => {
                         let url = app.state::<Arc<Shared>>().update_url.lock().unwrap().clone();

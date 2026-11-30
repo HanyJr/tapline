@@ -1,6 +1,6 @@
 [package]
 name = "tapline"
-version = "1.4.0"
+version = "1.4.1"
 description = "Tapline - repeat a click and Enter, as many times as you need"
 authors = ["HanyJr"]
 edition = "2021"

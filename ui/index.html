@@ -282,7 +282,8 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
       </div>
       <div class="card">
         <div class="row"><span><b>Tapline</b> <span class="muted" id="ver"></span></span><button class="btn sm" type="button" id="checkUpd">Check for updates</button></div>
-        <p class="hint" id="updMsg"></p>
+        <p class="hint" id="updMsg" aria-live="polite"></p>
+        <button class="btn" type="button" id="updDl" hidden style="background:var(--accent);color:var(--on-accent);border-color:transparent"></button>
       </div>
     </section>
   </main>
@@ -743,22 +744,35 @@ $("autostart").addEventListener("click", async () => { const want = $("autostart
 // ---------- updates ----------
 const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 let updUrl = "https://github.com/HanyJr/tapline/releases/latest";
+let lastCheckAt = 0;
 async function checkUpdates(manual) {
+  const btn = $("checkUpd");
+  if (manual) { btn.disabled = true; btn.textContent = "Checking..."; $("updMsg").textContent = "Asking GitHub for the newest version..."; $("updMsg").className = "hint"; }
   try {
-    const r = await fetch("https://api.github.com/repos/HanyJr/tapline/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
-    if (!r.ok) throw new Error("no release");
+    const r = await fetch("https://api.github.com/repos/HanyJr/tapline/releases/latest", { cache: "no-store", headers: { Accept: "application/vnd.github+json" } });
+    if (r.status === 404) throw new Error("none");
+    if (!r.ok) throw new Error("http");
     const j = await r.json(); const latest = String(j.tag_name || "").replace(/^v/, "");
+    lastCheckAt = Date.now();
     if (latest && newer(latest, ver)) {
       updUrl = j.html_url || updUrl; $("updateText").textContent = `Tapline ${latest} is available`; $("update").hidden = false;
       $("updBadge").hidden = false; $("updBadgeText").textContent = "Update"; $("updBadge").title = `Tapline ${latest} is ready to download`; $("setDot").hidden = false;
       $("updMsg").textContent = `Version ${latest} is available. Download it and install it over this one; your settings stay.`; $("updMsg").className = "hint ok-text";
+      $("updDl").hidden = false; $("updDl").textContent = `Download ${latest}`;
       call("set_update", { version: latest, url: updUrl }).catch(() => {});
+    } else {
+      $("updDl").hidden = true;
+      if (manual) { $("updMsg").textContent = `You're up to date. Version ${ver} is the newest.`; $("updMsg").className = "hint ok-text"; }
     }
-    else if (manual) { $("updMsg").textContent = "You have the latest version."; $("updMsg").className = "hint"; }
-  } catch { if (manual) { $("updMsg").textContent = "Couldn't check right now. Try again later."; $("updMsg").className = "hint err-text"; } }
+  } catch (e) {
+    if (manual) { $("updMsg").textContent = e.message === "none" ? "No published version found on GitHub yet." : "Couldn't reach GitHub. Check your internet connection and try again."; $("updMsg").className = "hint err-text"; }
+  }
+  if (manual) { btn.disabled = false; btn.textContent = "Check for updates"; }
 }
 $("updateBtn").addEventListener("click", () => call("open_url", { url: updUrl }));
 $("updBadge").addEventListener("click", () => call("open_url", { url: updUrl }));
+$("updDl").addEventListener("click", () => call("open_url", { url: updUrl }));
+on("check-updates", () => { selectTab("settings"); document.querySelector("main").scrollTop = 99999; checkUpdates(true); });
 $("checkUpd").addEventListener("click", () => checkUpdates(true));
 
 // ---------- tabs ----------

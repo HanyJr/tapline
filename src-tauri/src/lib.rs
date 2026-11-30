@@ -75,11 +75,22 @@ struct Watch {
     mode: String,   // "match" = looks like the snapshot, "change" = differs from it
     tolerance: u32, // % of the area that may differ, 1..100
     cooldown: f64,  // seconds
+    // what Watch does when it fires (its own workflow, separate from the Steps tab)
+    action: String,      // "center" = click the middle of the area, "spot" = click spot_x/spot_y, "steps" = run the Steps tab
+    spot_x: Option<i32>,
+    spot_y: Option<i32>,
+    button: String,      // "left" | "right" | "double"
+    travel_ms: u32,      // mouse travel time to the click
+    key_after: String,   // key to press after the click, "" for none
+    key_delay_ms: u32,   // pause between the click and the key
 }
 
 impl Default for Watch {
     fn default() -> Self {
-        Watch { x: None, y: None, w: 1, h: 1, color: None, grid: vec![], gw: 0, gh: 0, mode: "match".into(), tolerance: 12, cooldown: 10.0 }
+        Watch {
+            x: None, y: None, w: 1, h: 1, color: None, grid: vec![], gw: 0, gh: 0, mode: "match".into(), tolerance: 12, cooldown: 10.0,
+            action: "center".into(), spot_x: None, spot_y: None, button: "left".into(), travel_ms: 0, key_after: "Enter".into(), key_delay_ms: 300,
+        }
     }
 }
 
@@ -167,6 +178,14 @@ impl Settings {
             p.round_wait = p.round_wait.clamp(0.0, 600.0);
             p.watch.tolerance = p.watch.tolerance.clamp(1, 100);
             p.watch.cooldown = p.watch.cooldown.clamp(1.0, 3600.0);
+            if !["center", "spot", "steps"].contains(&p.watch.action.as_str()) {
+                p.watch.action = "center".into();
+            }
+            if !["left", "right", "double"].contains(&p.watch.button.as_str()) {
+                p.watch.button = "left".into();
+            }
+            p.watch.travel_ms = p.watch.travel_ms.min(5000);
+            p.watch.key_delay_ms = p.watch.key_delay_ms.min(60000);
             p.watch.w = p.watch.w.clamp(1, 1600);
             p.watch.h = p.watch.h.clamp(1, 1200);
             if p.watch.mode != "change" {
@@ -380,12 +399,45 @@ struct Progress {
     trigger: String,
 }
 
+/// The steps Watch runs when it fires, built from the Watch tab's own settings.
+fn watch_sequence(p: &Preset) -> Result<Preset, String> {
+    let w = &p.watch;
+    if w.action == "steps" {
+        return Ok(Preset { rounds: 1, ..p.clone() });
+    }
+    let (cx, cy) = if w.action == "spot" {
+        match (w.spot_x, w.spot_y) {
+            (Some(x), Some(y)) => (x, y),
+            _ => return Err("Set the spot Watch should click (Watch tab, step 3)".into()),
+        }
+    } else {
+        match (w.x, w.y) {
+            (Some(x), Some(y)) => (x + w.w.max(1) / 2, y + w.h.max(1) / 2),
+            _ => return Err("Select the area to watch first".into()),
+        }
+    };
+    let mut steps = vec![Step {
+        kind: "click".into(),
+        x: Some(cx),
+        y: Some(cy),
+        button: w.button.clone(),
+        travel_ms: w.travel_ms,
+        delay: w.key_delay_ms as f64 / 1000.0,
+        ..Step::default()
+    }];
+    if !w.key_after.is_empty() {
+        steps.push(Step { kind: "key".into(), key: w.key_after.clone(), delay: 0.1, ..Step::default() });
+    }
+    Ok(Preset { steps, rounds: 1, round_wait: 0.0, ..p.clone() })
+}
+
 fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
     let sh = app.state::<Arc<Shared>>().inner().clone();
-    let (preset, corner) = {
+    let (active, corner) = {
         let s = sh.settings.lock().unwrap();
         (s.active_preset(), s.corner_stop)
     };
+    let preset = if trigger == "watch" { watch_sequence(&active)? } else { active };
     if preset.steps.is_empty() {
         return Err("Add at least one step first".into());
     }
@@ -706,6 +758,12 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
     if covers_area(app, w) {
         return Err(COVERED.into());
     }
+    let seq = watch_sequence(&preset)?;
+    for (i, st) in seq.steps.iter().enumerate() {
+        if st.kind == "click" && (st.x.is_none() || st.y.is_none()) {
+            return Err(format!("Set the click spot for step {} on the Steps tab, or pick another action in Watch", i + 1));
+        }
+    }
     w.probe()?;
 
     let gen = sh.watch_gen.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1003,6 +1061,23 @@ fn close_all(app: &AppHandle, prefix: &str) {
     for w in windows_with(app, prefix) {
         let _ = w.close();
     }
+}
+
+/// Save the spot under the mouse as the place Watch clicks.
+#[tauri::command]
+fn watch_click_spot(app: AppHandle, sh: Sh) -> Result<(i32, i32), String> {
+    let (x, y) = new_enigo()?.location().map_err(|e| e.to_string())?;
+    {
+        let mut s = sh.settings.lock().unwrap();
+        let id = s.active.clone();
+        let p = s.presets.iter_mut().find(|p| p.id == id).ok_or("No preset")?;
+        p.watch.spot_x = Some(x);
+        p.watch.spot_y = Some(y);
+        p.watch.action = "spot".into();
+    }
+    sh.save();
+    let _ = app.emit("snipped", ());
+    Ok((x, y))
 }
 
 // ---------------------------------------------------------------- snip an area
@@ -1629,9 +1704,15 @@ pub fn run_app() {
                         let mut s = sh.settings.lock().unwrap();
                         let id = s.active.clone();
                         let p = s.presets.iter_mut().find(|p| p.id == id).unwrap();
-                        p.steps[0].x = Some(300);
-                        p.steps[0].y = Some(300);
+                        p.steps[0].x = Some(900); // Steps tab spot: Watch must NOT use it
+                        p.steps[0].y = Some(700);
                         p.rounds = 1;
+                        // watched area 280,290 40x20 -> Watch clicks its middle, 300,300
+                        p.watch.x = Some(280);
+                        p.watch.y = Some(290);
+                        p.watch.w = 40;
+                        p.watch.h = 20;
+                        p.watch.action = "center".into();
                     }
                     if let Ok(mut e) = new_enigo() {
                         let _ = e.move_mouse(0, 0, Coordinate::Abs); // mouse resting in a corner
@@ -1662,6 +1743,7 @@ pub fn run_app() {
             capture_position,
             watch_probe,
             watch_spot,
+            watch_click_spot,
             start_snip,
             snip_cancel,
             snip_done,

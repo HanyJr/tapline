@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.3</b> &nbsp;·&nbsp; Free &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; macOS 11 or later &nbsp;·&nbsp; <a href="https://hanyjr.github.io/tapline/">Website</a> &nbsp;·&nbsp; <a href="https://github.com/HanyJr/tapline/releases">All releases</a>
+  <b>Version 1.4</b> &nbsp;·&nbsp; Free &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; macOS 11 or later &nbsp;·&nbsp; <a href="https://hanyjr.github.io/tapline/">Website</a> &nbsp;·&nbsp; <a href="https://github.com/HanyJr/tapline/releases">All releases</a>
 </p>
 
 <br>
@@ -22,7 +22,7 @@ Tapline runs a short sequence of clicks and key presses, repeats it as many time
 
 | | |
 |---|---|
-| **Watch mode** | Snip an area of the screen like a partial screenshot. Tapline starts the run when the area **looks like your snapshot** or **changes from it** (a new badge, number or color), then waits for it to go back to normal and a cooldown before it can fire again. |
+| **Watch mode** | Snip an area of the screen like a partial screenshot. When it **looks like your snapshot** or **changes from it** (a new badge, number or color), Tapline clicks it (or a spot you choose), presses a key if you want, then waits for it to go back to normal and a cooldown. Its own workflow, all on the Watch tab. |
 | **Record** | Press Record, do your clicks, keys and typing once, press Stop. Tapline turns it into steps with the same timing, saved as a new preset. |
 | **Steps** | Build a sequence: click (left, right or double), press a key with Ctrl / Shift / Alt / Cmd, type text, or wait. Each step has its own pause. |
 | **Make sure it worked** | For any click, Tapline checks that something changed near it, such as a popup opening or a button changing. If not, it clicks again, up to the number of tries you set, and stops with a clear message if it still didn't work. |
@@ -69,11 +69,13 @@ Tapline runs a short sequence of clicks and key presses, repeats it as many time
 2. Do the clicks, keys and typing once.
 3. Press **Stop**, your start/stop key or <kbd>Esc</kbd>. The steps appear as a new preset, ready to edit.
 
-**Let Watch start it**
-1. Open **Watch** and press **Select area**. The screen dims: drag a box around the button or the part that changes, or click once for a single spot.
-2. Choose **Looks like the snapshot** (snip it while it shows "new") or **Changes from it** (snip it while it looks normal).
-3. Press **Start watching** and keep that area visible on screen.
-4. **Right now** shows how different the area is. If it fires too easily or not at all, change **Allowed difference**. Raise **Cooldown** to make it wait longer between runs.
+**Let Watch do it by itself**
+
+Everything for Watch is on the Watch tab, separate from Run and Steps:
+1. **What to watch:** press **Select area** and drag a box around the button, like a partial screenshot (or **Watch one spot**).
+2. **When to start:** **Looks like the snapshot** (snip it while it shows the new state) or **Changes from it** (snip it while it looks normal). **Right now** shows how different the area is.
+3. **What to do:** **Click the area** (its middle, the default), **Click a spot** you set, or **Run my steps** from the Steps tab. Choose the mouse button, the key to press after (Enter by default), the mouse travel and the pause before the key, in milliseconds.
+4. Press **Start watching** and keep the area visible. Tapline runs it each time the area changes, then waits for it to go back to normal and the cooldown.
 
 ## For developers
 

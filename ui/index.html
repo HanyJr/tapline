@@ -181,9 +181,6 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
       </div>
       <button class="btn primary" id="runBtn" type="button"></button>
       <div class="card">
-        <button class="switch" role="switch" id="watchQuick" aria-checked="false" type="button"><span class="t"><b>Watch mode</b><span class="hint" id="watchQuickText">Starts the run when the screen shows your snapshot</span></span><span class="track"></span></button>
-      </div>
-      <div class="card">
         <div class="row"><span class="label" id="todayText">Today: no runs yet</span><button class="btn sm ghost" type="button" id="clearLog">Clear</button></div>
         <div class="log" id="log"></div>
       </div>
@@ -203,30 +200,51 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
 
     <!-- WATCH -->
     <section id="watch" role="tabpanel" aria-labelledby="tab-watch" hidden>
-      <p class="hint">Tapline watches an area of the screen and starts the run when it looks like your snapshot, or when it changes. Keep that area visible.</p>
+      <p class="hint">Watch keeps an eye on part of your screen. When it changes, Tapline does what you set below, by itself. Everything for Watch is on this tab.</p>
+
       <div class="card">
-        <span class="label">Snapshot</span>
+        <span class="label"><span class="num" style="display:inline-grid;margin-right:6px">1</span>What to watch</span>
         <div class="snap"><canvas id="snapCv" width="320" height="96" role="img" aria-label="Snapshot of the watched area"></canvas><span class="hint" id="snapEmpty">No area selected yet</span></div>
         <div class="row"><span class="hint" id="snapInfo"></span></div>
         <div class="row" style="justify-content:flex-start;gap:8px">
           <button class="btn" type="button" id="snipBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/></svg><span id="snipLabel">Select area</span></button>
-          <button class="btn ghost sm" type="button" id="spotBtn">Pick one spot</button>
+          <button class="btn ghost sm" type="button" id="spotBtn">Watch one spot</button>
         </div>
-        <p class="hint" id="trigHint"></p>
+        <p class="hint" id="trigHint">Drag a box around the button, like a partial screenshot.</p>
       </div>
+
       <div class="card">
-        <span class="label">Start the run when the area</span>
+        <span class="label"><span class="num" style="display:inline-grid;margin-right:6px">2</span>When to start</span>
         <div class="seg" role="group" aria-label="When to start"><button type="button" data-mode="match" aria-pressed="true">Looks like the snapshot</button><button type="button" data-mode="change" aria-pressed="false">Changes from it</button></div>
         <p class="hint" id="modeHint"></p>
+        <div class="two">
+          <div><label class="label" for="tolerance">Allowed difference</label><div class="stepper" data-field="tolerance"></div><div class="unit">% of the area</div></div>
+          <div><label class="label" for="cooldown">Cooldown</label><div class="stepper" data-field="cooldown"></div><div class="unit">sec before it can start again</div></div>
+        </div>
       </div>
+
       <div class="card">
-        <div class="row"><span class="label">Right now</span><span class="count" id="liveDiff"></span></div>
+        <span class="label"><span class="num" style="display:inline-grid;margin-right:6px">3</span>What to do</span>
+        <div class="seg" role="group" aria-label="What to do"><button type="button" data-act="center" aria-pressed="true">Click the area</button><button type="button" data-act="spot" aria-pressed="false">Click a spot</button><button type="button" data-act="steps" aria-pressed="false">Run my steps</button></div>
+        <div id="actSpot" hidden>
+          <div class="row"><b class="big" style="font-size:18px" id="spotText"></b><button class="btn sm" type="button" id="clickSpotBtn">Set spot</button></div>
+          <p class="hint" id="spotHint"></p>
+        </div>
+        <div id="actClick">
+          <div class="seg" role="group" aria-label="Mouse button"><button type="button" data-wbtn="left" aria-pressed="true">Left</button><button type="button" data-wbtn="right" aria-pressed="false">Right</button><button type="button" data-wbtn="double" aria-pressed="false">Double</button></div>
+          <div class="two" style="margin-top:10px">
+            <div><span class="label">Then press</span><div class="dd" id="wKeyDD"></div></div>
+            <div><span class="label">Mouse travel</span><div class="stepper" data-wk="travel_ms" data-label="Mouse travel in milliseconds"></div><div class="unit">ms (0 = jump)</div></div>
+          </div>
+          <div style="margin-top:10px" id="keyDelayWrap"><span class="label">Pause before the key</span><div class="stepper" data-wk="key_delay_ms" data-label="Pause before the key, milliseconds"></div><div class="unit">ms</div></div>
+        </div>
+        <p class="hint" id="actHint"></p>
+      </div>
+
+      <div class="card">
+        <div class="row"><span class="label"><span class="num" style="display:inline-grid;margin-right:6px">4</span>Right now</span><span class="count" id="liveDiff"></span></div>
         <b id="liveText" class="muted">Select an area first</b>
         <div class="meter"><i id="liveBar"></i></div>
-      </div>
-      <div class="two">
-        <div class="card"><label class="label" for="tolerance">Allowed difference</label><div class="stepper" data-field="tolerance"></div><div class="unit">% of the area</div></div>
-        <div class="card"><label class="label" for="cooldown">Cooldown</label><div class="stepper" data-field="cooldown"></div><div class="unit">sec before it can fire again</div></div>
       </div>
       <div class="card status" aria-live="polite">
         <div class="st"><span class="st-t"><span class="dot" id="wDot"></span><span id="wText">Watch is off</span></span></div>
@@ -301,12 +319,13 @@ const T = window.__TAURI__;
 const handlers = {};
 const fire = (ev, payload) => (handlers[ev] || []).forEach(f => f({ payload }));
 const mock = (() => {
-  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10 } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
+  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300 } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
   let log = [], running = false, stopF = false, watching = false;
   return {
-    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.3.0", autostart: false, running, watching, log, hotkey_ok: true }),
+    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.4.0", autostart: false, running, watching, log, hotkey_ok: true }),
     save_settings: async ({ settings }) => { st = structuredClone(settings); return structuredClone(st); },
     capture_position: async () => [640 + Math.round(Math.random() * 300), 200 + Math.round(Math.random() * 200)],
+    watch_click_spot: async () => { const p = st.presets.find(p => p.id === st.active); Object.assign(p.watch, { spot_x: 905, spot_y: 312, action: "spot" }); return [905, 312]; },
     watch_probe: async () => ({ diff: .04, matched: true, covered: false }),
     watch_spot: async () => { const p = st.presets.find(p => p.id === st.active); Object.assign(p.watch, { x: 812, y: 244, w: 1, h: 1, grid: [[200, 60, 50]], gw: 1, gh: 1 }); fire("snipped"); return p.watch; },
     start_snip: async () => { setTimeout(() => { const p = st.presets.find(p => p.id === st.active); const gw = 40, gh = 9; const grid = []; for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grid.push(x > 30 && y > 1 && y < 7 ? [200, 60, 50] : x < 26 && y > 2 && y < 6 ? [60, 80, 110] : [238, 236, 230]); Object.assign(p.watch, { x: 640, y: 210, w: 180, h: 40, grid, gw, gh }); fire("snipped"); }, 300); },
@@ -337,7 +356,7 @@ const KEYS = ["Enter", "Tab", "Space", "Escape", "Backspace", "Delete", "Up", "D
   ...Array.from({ length: 12 }, (_, i) => "F" + (i + 1)), ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("")];
 const FKEYS = Array.from({ length: 12 }, (_, i) => "F" + (i + 1));
 const modLabel = m => m === "Cmd" ? (plat === "mac" ? "Cmd" : "Win") : m === "Alt" && plat === "mac" ? "Option" : m;
-const LIMITS = { retries: [1, 10, 1, 0], verify_secs: [0.2, 30, .5, 1], rounds: [1, 999, 1, 0], round_wait: [0, 600, .5, 1], tolerance: [1, 100, 1, 0], cooldown: [1, 3600, 1, 0], delay: [0, 60, .1, 1], secs: [0, 600, .5, 1], travel_ms: [0, 5000, 50, 0] };
+const LIMITS = { key_delay_ms: [0, 60000, 50, 0], retries: [1, 10, 1, 0], verify_secs: [0.2, 30, .5, 1], rounds: [1, 999, 1, 0], round_wait: [0, 600, .5, 1], tolerance: [1, 100, 1, 0], cooldown: [1, 3600, 1, 0], delay: [0, 60, .1, 1], secs: [0, 600, .5, 1], travel_ms: [0, 5000, 50, 0] };
 const clampV = (k, v) => { const [mn, mx, , dp] = LIMITS[k]; v = parseFloat(String(v).replace(",", ".")); if (isNaN(v)) v = mn; v = Math.min(mx, Math.max(mn, v)); return dp ? Math.round(v * 10) / 10 : Math.round(v); };
 
 let saveTimer = null;
@@ -418,7 +437,6 @@ function renderRun() {
   b.classList.toggle("stop", running);
   b.innerHTML = running ? `${I.stop}<span>Stop</span>` : `${I.play}<span>Run ${esc(P().name)}</span>`;
   if (!running && !$("stCount").textContent) $("stCount").textContent = `0 / ${P().rounds}`;
-  $("watchQuick").setAttribute("aria-checked", watching);
   $("foot").innerHTML = `<kbd>${esc(S.hotkey.replace(/\+/g, " + "))}</kbd> run or stop · <kbd>Esc</kbd> stop everything` + (plat === "mac" && /^F\d/.test(S.hotkey) ? " · Mac keyboard: hold fn" : "");
 }
 function setStatus(kind, text, done, total) {
@@ -503,9 +521,33 @@ function drawSnap() {
   $("snapInfo").textContent = w.w <= 1 && w.h <= 1 ? `One spot at ${w.x}, ${w.y}` : `Area ${w.w} × ${w.h} at ${w.x}, ${w.y}`;
   $("snipLabel").textContent = "Select again";
 }
+const WKEYS = [{ value: "", label: "Nothing" }, ...KEYS.map(k => ({ value: k, label: k }))];
+function renderWatchAction() {
+  const w = P().watch, act = w.action || "center";
+  document.querySelectorAll("[data-act][aria-pressed]").forEach(b => { if (["center", "spot", "steps"].includes(b.dataset.act)) b.setAttribute("aria-pressed", act === b.dataset.act); });
+  document.querySelectorAll("[data-wbtn]").forEach(b => b.setAttribute("aria-pressed", (w.button || "left") === b.dataset.wbtn));
+  $("actSpot").hidden = act !== "spot"; $("actClick").hidden = act === "steps";
+  $("spotText").innerHTML = w.spot_x != null ? `${w.spot_x}, ${w.spot_y}` : '<span class="muted" style="font-size:14px;font-weight:500">Spot not set</span>';
+  $("clickSpotBtn").textContent = w.spot_x != null ? "Change" : "Set spot";
+  $("keyDelayWrap").hidden = !w.key_after;
+  const hasArea = w.grid && w.grid.length;
+  $("actHint").textContent = act === "center" ? (hasArea ? `When it starts, Tapline clicks the middle of the watched area${w.key_after ? ` and presses ${w.key_after}` : ""}.` : "Tapline will click the middle of the area you select in step 1.")
+    : act === "spot" ? `When it starts, Tapline clicks the spot you set${w.key_after ? ` and presses ${w.key_after}` : ""}.`
+    : "When it starts, Tapline runs the steps from the Steps tab once.";
+  document.querySelectorAll("[data-wk]").forEach(h => stepper(h, h.dataset.wk, () => w[h.dataset.wk] ?? (h.dataset.wk === "key_delay_ms" ? 300 : 0), v => { w[h.dataset.wk] = v; renderWatchAction(); }));
+  dropdown($("wKeyDD"), { label: "Key to press after the click", value: w.key_after ?? "Enter", items: WKEYS, onPick: v => { w.key_after = v; save(); renderWatchAction(); } });
+}
+document.querySelectorAll("#watch [data-act]").forEach(b => b.addEventListener("click", () => { P().watch.action = b.dataset.act; save(); renderWatchAction(); }));
+document.querySelectorAll("[data-wbtn]").forEach(b => b.addEventListener("click", () => { P().watch.button = b.dataset.wbtn; save(); renderWatchAction(); }));
+$("clickSpotBtn").addEventListener("click", async () => {
+  if (picking) return; picking = true; $("clickSpotBtn").disabled = true; $("spotHint").className = "hint";
+  try { await countdown(t => $("spotHint").textContent = t, "the spot to click"); const [x, y] = await call("watch_click_spot"); Object.assign(P().watch, { spot_x: x, spot_y: y, action: "spot" }); $("spotHint").textContent = "Saved."; renderWatchAction(); }
+  catch (e) { $("spotHint").textContent = String(e); $("spotHint").className = "hint err-text"; }
+  $("clickSpotBtn").disabled = false; picking = false;
+});
 function renderWatchSetup() {
   const w = P().watch;
-  drawSnap();
+  drawSnap(); renderWatchAction();
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", (w.mode || "match") === b.dataset.mode));
   $("modeHint").textContent = (w.mode === "change")
     ? "Take the snapshot while the area looks normal. Tapline starts when something in it changes, like a new number or badge."
@@ -540,7 +582,6 @@ async function toggleWatch() {
   catch (e) { setWatchStatus({ on: false, state: "error", text: String(e) }); }
 }
 $("watchBtn").addEventListener("click", toggleWatch);
-$("watchQuick").addEventListener("click", toggleWatch);
 function showLive(diff, matched) {
   if (diff == null) return;
   const pct = Math.round(diff * 100);
@@ -553,8 +594,6 @@ function setWatchStatus(w) {
   watching = !!w.on;
   $("wDot").className = "dot " + (w.state === "armed" ? "ok" : w.state === "running" ? "busy" : w.state === "error" ? "err" : w.on ? "busy" : "");
   $("wText").textContent = w.text; $("wText").className = w.state === "error" ? "err-text" : "";
-  $("watchQuickText").textContent = w.on ? w.text : w.state === "error" ? w.text : "Starts the run when the screen shows your snapshot";
-  $("watchQuickText").className = w.state === "error" ? "hint err-text" : "hint";
   showLive(w.diff, w.matched);
   renderWatchSetup(); renderRun();
 }
@@ -633,7 +672,7 @@ $("dlg").addEventListener("keydown", e => { if (e.key === "Escape") closeDlg(und
 const newId = () => "p" + Date.now().toString(36);
 async function presetAction(v) {
   const p = P();
-  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10 } }; S.presets.push(np); S.active = np.id; }
+  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300 } }; S.presets.push(np); S.active = np.id; }
   else if (v === "@dup") { const np = structuredClone(p); np.id = newId(); np.name = (p.name + " copy").slice(0, 40); S.presets.push(np); S.active = np.id; }
   else if (v === "@share") { await sharePreset(p); return; }
   else if (v === "@import") { await importPreset(); return; }

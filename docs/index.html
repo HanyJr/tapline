@@ -422,7 +422,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
     <h2>Questions</h2>
     <div class="faq">
       <details><summary>Where does it click?</summary><p>Exactly where your mouse was when you set the spot. If the window you click in moves or changes size, set the spot again.</p></details>
-      <details><summary>How does Watch know something new arrived?</summary><p>It looks at the area you snipped about four times a second and compares it with your snapshot. Depending on your choice, it runs your steps when the area looks like the snapshot or when it changes from it. Then it waits for the area to go back to normal and for the cooldown before it can run again.</p></details>
+      <details><summary>How does Watch know something new arrived?</summary><p>On Windows it can find the button by the words on it, in any window on either screen, and check its color 50 times a second. Or it looks at the area you snipped and compares it with your snapshot. Depending on your choice, it runs your steps when the area looks like the snapshot or when it changes from it. Then it waits for the area to go back to normal and for the cooldown before it can run again.</p></details>
       <details><summary>Can I give my setup to someone else?</summary><p>Yes. Open the preset menu, choose Share as code and send the code. They choose Add from code and paste it. Click spots are screen positions, so they may need to set them again on a different screen.</p></details>
       <details><summary>What if a click doesn't land?</summary><p>Turn on Make sure it worked for that step. Tapline checks the area around the click for a change, tries again if nothing happened, and stops with a message if it still didn't work.</p></details>
       <details><summary>What does Record capture?</summary><p>Mouse clicks, double-clicks, key presses with Ctrl, Shift, Alt or Cmd, and typed letters and numbers, with the time between them. Clicks on Tapline's own window aren't recorded. It only listens between Record and Stop.</p></details>
@@ -547,7 +547,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
     { id: "watch", name: "Watch mode", icon: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
       title: "Watch a button, run by itself",
       desc: "Snip a button once, the same way you take a partial screenshot. Tapline keeps watching it for as long as you like. The moment the button changes color, it runs your setup on its own, then goes back to watching and waits for the next change.",
-      how: ["Open Watch and press Select area, then drag a box around the button", "Choose when to run: when it looks like your snapshot, or when it changes from it", "Press Start watching. Keep the button visible on screen"],
+      how: ["Open Watch and type the button's words, like Collect (Windows), or press Select area and drag a box around it", "Choose the color that means ready, or when it changes from your snapshot", "Press Start watching. Every press shows up in the Watch log with its timing"],
       html: () => `${scr("full")}<div class="d-btn" id="b" style="left:40%;top:46%">Collect</div><div class="d-snip" id="sn"></div><div class="d-pill" id="p"></div><div class="d-key" id="k"></div>${CUR}`,
       async play(q, w) {
         const b = q("#b"), sn = q("#sn"), c = q(".d-cur"); goto(c, demo.querySelector(".d-bar"), .9, 3);

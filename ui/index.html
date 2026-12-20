@@ -109,6 +109,9 @@ input{font:inherit;color:var(--text)}
 .sw{width:40px;height:40px;border-radius:50%;border:2px solid transparent;display:grid;place-items:center;background:none;padding:0}
 .sw span{width:28px;height:28px;border-radius:50%}
 .sw[aria-checked=true]{border-color:var(--text)}
+.wlog{margin:0;max-height:180px;overflow:auto;border-radius:var(--r-md);border:1px solid var(--border);background:var(--raised);color:var(--text);padding:8px 10px;font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+.wlog:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.wlog .shot{color:var(--ok, inherit);font-weight:600}
 .codebox{width:100%;min-height:110px;border-radius:var(--r-md);border:1px solid var(--border);background:var(--raised);color:var(--text);padding:10px 12px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical;word-break:break-all;user-select:text;-webkit-user-select:text}
 .codebox:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 @media(max-width:470px){.brand small{display:none}}
@@ -200,32 +203,49 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
 
     <!-- WATCH -->
     <section id="watch" role="tabpanel" aria-labelledby="tab-watch" hidden>
-      <p class="hint">Watch keeps an eye on part of your screen. When it changes, Tapline does what you set below, by itself. Everything for Watch is on this tab.</p>
+      <p class="hint" id="watchIntro">Watch keeps an eye on a button. When it changes color, Tapline does what you set below, by itself. Everything for Watch is on this tab.</p>
 
       <div class="card">
         <span class="label"><span class="num" style="display:inline-grid;margin-right:6px">1</span>What to watch</span>
+        <div class="seg" role="group" aria-label="How to find it"><button type="button" data-scope="name" aria-pressed="false" id="scopeName">Button by name</button><button type="button" data-scope="anywhere" aria-pressed="true">Picture anywhere</button><button type="button" data-scope="spot" aria-pressed="false">Exact spot</button></div>
+        <p class="hint" id="scopeHint"></p>
+        <div id="nameBox" hidden>
+          <label class="label" for="wName">Button name</label>
+          <input class="field" id="wName" type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="New leads">
+          <p class="hint">Type the words on the button, or part of them. Capital letters don't matter. Tapline finds it in any open window, on either screen, even if the window moves.</p>
+        </div>
+        <div id="picBox">
         <div class="snap"><canvas id="snapCv" width="320" height="96" role="img" aria-label="Snapshot of the watched area"></canvas><span class="hint" id="snapEmpty">No area selected yet</span></div>
         <div class="row"><span class="hint" id="snapInfo"></span></div>
         <div class="row" style="justify-content:flex-start;gap:8px">
           <button class="btn" type="button" id="snipBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2"/></svg><span id="snipLabel">Select area</span></button>
           <button class="btn ghost sm" type="button" id="spotBtn">Watch one spot</button>
         </div>
-        <p class="hint" id="trigHint">Drag a box around the button, like a partial screenshot.</p>
+        </div>
+        <p class="hint" id="trigHint"></p>
       </div>
 
       <div class="card">
         <span class="label"><span class="num" style="display:inline-grid;margin-right:6px">2</span>When to start</span>
-        <div class="seg" role="group" aria-label="When to start"><button type="button" data-mode="match" aria-pressed="true">Looks like the snapshot</button><button type="button" data-mode="change" aria-pressed="false">Changes from it</button></div>
+        <div id="nameWhen" hidden>
+          <span class="label">It turns</span>
+          <div class="row" style="gap:8px;align-items:stretch"><div class="dd" id="wReadyDD" style="flex:1"></div><button class="btn sm" type="button" id="pickColorBtn">Use its color now</button></div>
+          <p class="hint" id="readyHint"></p>
+          <div style="margin-top:10px"><span class="label">At most once every</span><div class="stepper" data-wk="gap_ms" data-label="At most once every, milliseconds"></div><div class="unit">ms</div></div>
+        </div>
+        <div id="picWhen">
+        <div id="modeWrap"><div class="seg" role="group" aria-label="When to start"><button type="button" data-mode="match" aria-pressed="true">Looks like the snapshot</button><button type="button" data-mode="change" aria-pressed="false">Changes from it</button></div></div>
         <p class="hint" id="modeHint"></p>
         <div class="two">
           <div><label class="label" for="tolerance">Allowed difference</label><div class="stepper" data-field="tolerance"></div><div class="unit">% of the area</div></div>
           <div><label class="label" for="cooldown">Cooldown</label><div class="stepper" data-field="cooldown"></div><div class="unit">sec before it can start again</div></div>
         </div>
+        </div>
       </div>
 
       <div class="card">
         <span class="label"><span class="num" style="display:inline-grid;margin-right:6px">3</span>What to do</span>
-        <div class="seg" role="group" aria-label="What to do"><button type="button" data-act="center" aria-pressed="true">Click the area</button><button type="button" data-act="spot" aria-pressed="false">Click a spot</button><button type="button" data-act="steps" aria-pressed="false">Run my steps</button></div>
+        <div class="seg" role="group" aria-label="What to do"><button type="button" data-act="center" aria-pressed="true" id="actCenterLbl">Click the button</button><button type="button" data-act="spot" aria-pressed="false" id="actSpotBtn">Click a spot</button><button type="button" data-act="steps" aria-pressed="false">Run my steps</button></div>
         <div id="actSpot" hidden>
           <div class="row"><b class="big" style="font-size:18px" id="spotText"></b><button class="btn sm" type="button" id="clickSpotBtn">Set spot</button></div>
           <p class="hint" id="spotHint"></p>
@@ -238,13 +258,41 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
           </div>
           <div style="margin-top:10px" id="keyDelayWrap"><span class="label">Pause before the key</span><div class="stepper" data-wk="key_delay_ms" data-label="Pause before the key, milliseconds"></div><div class="unit">ms</div></div>
         </div>
+        <div id="nameDo" hidden>
+          <button class="switch" role="switch" type="button" id="wInvoke"><span class="t"><b>Press it without moving the mouse</b><span class="hint">Your mouse stays where it is. Turn off to move the mouse there and click instead.</span></span><span class="track"></span></button>
+          <div class="two" style="margin-top:10px">
+            <div><span class="label">Then wait from</span><div class="stepper" data-wk="wait_min" data-label="Shortest wait after pressing, milliseconds"></div><div class="unit">ms</div></div>
+            <div><span class="label">to</span><div class="stepper" data-wk="wait_max" data-label="Longest wait after pressing, milliseconds"></div><div class="unit">ms (a random wait in between)</div></div>
+          </div>
+          <div style="margin-top:10px"><label class="label" for="wConfirm">Then press the button named</label><input class="field" id="wConfirm" type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Leave empty to skip"></div>
+          <div class="two" style="margin-top:10px">
+            <div><span class="label">Look for it for</span><div class="stepper" data-wk="confirm_ms" data-label="How long to look for it, milliseconds"></div><div class="unit">ms</div></div>
+            <div></div>
+          </div>
+          <button class="switch" role="switch" type="button" id="wEnterFb" style="margin-top:6px"><span class="t"><b>Press Enter if it doesn't show up</b></span><span class="track"></span></button>
+        </div>
         <p class="hint" id="actHint"></p>
+      </div>
+
+      <div class="card" id="nameMore" hidden>
+        <span class="label">Extras</span>
+        <label class="label" for="wStops">Switch Watch off when any of these words show up</label>
+        <textarea class="codebox" id="wStops" rows="3" spellcheck="false" placeholder="One per line, for example:&#10;You have reached the limit" style="min-height:70px"></textarea>
+        <div class="two" style="margin-top:10px">
+          <div><label class="label" for="wFollowText">When this shows up</label><input class="field" id="wFollowText" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="Optional"></div>
+          <div><label class="label" for="wFollowBtn">press this button once</label><input class="field" id="wFollowBtn" type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Optional"></div>
+        </div>
       </div>
 
       <div class="card">
         <div class="row"><span class="label"><span class="num" style="display:inline-grid;margin-right:6px">4</span>Right now</span><span class="count" id="liveDiff"></span></div>
         <b id="liveText" class="muted">Select an area first</b>
-        <div class="meter"><i id="liveBar"></i></div>
+        <div class="meter" id="liveMeter"><i id="liveBar"></i></div>
+        <div class="row" id="checkRow" hidden style="justify-content:flex-start;gap:8px"><button class="btn sm" type="button" id="checkBtn">Check now</button><span class="hint" id="checkInfo"></span></div>
+      </div>
+      <div class="card" id="logCard" hidden>
+        <div class="row"><span class="label">Watch log</span><span style="display:flex;gap:6px"><button class="btn ghost sm" type="button" id="logOpen">Show file</button><button class="btn ghost sm" type="button" id="logClear">Clear</button></span></div>
+        <pre class="wlog" id="wLog" tabindex="0" aria-label="Watch log"></pre>
       </div>
       <div class="card status" aria-live="polite">
         <div class="st"><span class="st-t"><span class="dot" id="wDot"></span><span id="wText">Watch is off</span></span></div>
@@ -320,14 +368,14 @@ const T = window.__TAURI__;
 const handlers = {};
 const fire = (ev, payload) => (handlers[ev] || []).forEach(f => f({ payload }));
 const mock = (() => {
-  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300 } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
+  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke" } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
   let log = [], running = false, stopF = false, watching = false;
   return {
-    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.4.0", autostart: false, running, watching, log, hotkey_ok: true }),
+    get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.5.0", autostart: false, running, watching, log, hotkey_ok: true }),
     save_settings: async ({ settings }) => { st = structuredClone(settings); return structuredClone(st); },
     capture_position: async () => [640 + Math.round(Math.random() * 300), 200 + Math.round(Math.random() * 200)],
     watch_click_spot: async () => { const p = st.presets.find(p => p.id === st.active); Object.assign(p.watch, { spot_x: 905, spot_y: 312, action: "spot" }); return [905, 312]; },
-    watch_probe: async () => ({ diff: .04, matched: true, covered: false }),
+    watch_probe: async () => ({ diff: .03, matched: true, covered: false, found: [1730, 228] }),
     watch_spot: async () => { const p = st.presets.find(p => p.id === st.active); Object.assign(p.watch, { x: 812, y: 244, w: 1, h: 1, grid: [[200, 60, 50]], gw: 1, gh: 1 }); fire("snipped"); return p.watch; },
     start_snip: async () => { setTimeout(() => { const p = st.presets.find(p => p.id === st.active); const gw = 40, gh = 9; const grid = []; for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) grid.push(x > 30 && y > 1 && y < 7 ? [200, 60, 50] : x < 26 && y > 2 && y < 6 ? [60, 80, 110] : [238, 236, 230]); Object.assign(p.watch, { x: 640, y: 210, w: 180, h: 40, grid, gw, gh }); fire("snipped"); }, 300); },
     snip_cancel: async () => {}, snip_done: async () => {},
@@ -341,12 +389,19 @@ const mock = (() => {
       fire("progress", { kind: stopF ? "error" : "done", text: stopF ? `Stopped after ${d} of ${p.rounds}` : "Done", done: d, total: p.rounds, finished: true }); fire("log");
     },
     stop: async () => { stopF = true; },
-    set_watch: async ({ on }) => { if (on && !st.presets.find(p => p.id === st.active).watch.grid.length) throw "Select the area to watch first"; watching = on; fire("watch", on ? { on: true, state: "armed", text: "Watching for the snapshot", diff: .62, matched: false } : { on: false, state: "off", text: "Watch is off", diff: null, matched: false }); },
+    set_watch: async ({ on }) => { const pw = st.presets.find(p => p.id === st.active).watch; if (on && pw.scope !== "name" && !pw.grid.length) throw "Select the area to watch first"; watching = on; fire("watch", on ? { on: true, state: "armed", text: "Watching for the snapshot", diff: .62, matched: false } : { on: false, state: "off", text: "Watch is off", diff: null, matched: false }); },
     preview_steps: async () => st.presets.find(p => p.id === st.active).steps.filter(s => s.kind === "click" && s.x != null).length || Promise.reject("No click spots to show yet"),
     show_mini: async () => {}, copy_text: async () => {}, set_update: async () => {},
     set_autostart: async ({ on }) => on, clear_log: async () => { log = []; }, open_url: async () => {},
   };
 })();
+Object.assign(mock, {
+  name_check: async () => ({ found: true, name: "New leads", window: "BO - Google Chrome", color: "F2C230", family: "yellow", ready: true, confirm: false, took_ms: 41, note: "" }),
+  name_pick_color: async () => "F2C230",
+  watch_log: async () => ["2026-12-20 09:14:02.120Z  --- Watch ON", "2026-12-20 09:14:02.180Z  found \"New leads\" in \"BO - Google Chrome\"", "2026-12-20 09:15:40.512Z  SHOT  ready seen -> pressed in 6 ms | waited 312 ms | Confirm pressed 88 ms after the wait | total 409 ms (colour F2C230)"],
+  clear_watch_log: async () => {}, open_watch_log: async () => {},
+});
+if (!T) window.__S = () => S; // preview only, for tests
 const call = (cmd, args = {}) => T ? T.core.invoke(cmd, args) : mock[cmd](args);
 const on = (ev, f) => T ? T.event.listen(ev, f) : (handlers[ev] = handlers[ev] || []).push(f);
 
@@ -357,13 +412,24 @@ const KEYS = ["Enter", "Tab", "Space", "Escape", "Backspace", "Delete", "Up", "D
   ...Array.from({ length: 12 }, (_, i) => "F" + (i + 1)), ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("")];
 const FKEYS = Array.from({ length: 12 }, (_, i) => "F" + (i + 1));
 const modLabel = m => m === "Cmd" ? (plat === "mac" ? "Cmd" : "Win") : m === "Alt" && plat === "mac" ? "Option" : m;
-const LIMITS = { key_delay_ms: [0, 60000, 50, 0], retries: [1, 10, 1, 0], verify_secs: [0.2, 30, .5, 1], rounds: [1, 999, 1, 0], round_wait: [0, 600, .5, 1], tolerance: [1, 100, 1, 0], cooldown: [1, 3600, 1, 0], delay: [0, 60, .1, 1], secs: [0, 600, .5, 1], travel_ms: [0, 5000, 50, 0] };
+const LIMITS = { key_delay_ms: [0, 60000, 50, 0], retries: [1, 10, 1, 0], verify_secs: [0.2, 30, .5, 1], rounds: [1, 999, 1, 0], round_wait: [0, 600, .5, 1], tolerance: [1, 100, 1, 0], cooldown: [1, 3600, 1, 0], delay: [0, 60, .1, 1], secs: [0, 600, .5, 1], travel_ms: [0, 5000, 50, 0], gap_ms: [500, 600000, 500, 0], wait_min: [0, 10000, 50, 0], wait_max: [0, 10000, 50, 0], confirm_ms: [100, 30000, 250, 0] };
 const clampV = (k, v) => { const [mn, mx, , dp] = LIMITS[k]; v = parseFloat(String(v).replace(",", ".")); if (isNaN(v)) v = mn; v = Math.min(mx, Math.max(mn, v)); return dp ? Math.round(v * 10) / 10 : Math.round(v); };
 
+// Take what the backend saved without swapping objects, so open controls keep editing the live settings.
+function adopt(dst, src) {
+  for (const k of Object.keys(dst)) if (!(k in src)) delete dst[k];
+  for (const [k, v] of Object.entries(src)) {
+    const d = dst[k];
+    if (Array.isArray(v) && Array.isArray(d) && d.length === v.length && v.every(x => x && typeof x === "object" && !Array.isArray(x))) v.forEach((x, i) => d[i] && typeof d[i] === "object" ? adopt(d[i], x) : (d[i] = x));
+    else if (v && typeof v === "object" && !Array.isArray(v) && d && typeof d === "object" && !Array.isArray(d)) adopt(d, v);
+    else dst[k] = v;
+  }
+  return dst;
+}
 let saveTimer = null;
 function save(now) {
   clearTimeout(saveTimer);
-  const go = async () => { try { const r = await call("save_settings", { settings: S }); S = r; } catch (e) { S = (await call("get_all")).settings; toast(String(e)); render(); } };
+  const go = async () => { try { const r = await call("save_settings", { settings: S }); adopt(S, r); } catch (e) { adopt(S, (await call("get_all")).settings); toast(String(e)); render(); } };
   if (now) return go(); saveTimer = setTimeout(go, 250);
 }
 function toast(msg) { $("hkHint").textContent = msg; $("hkHint").className = "hint err-text"; }
@@ -524,18 +590,19 @@ function drawSnap() {
 }
 const WKEYS = [{ value: "", label: "Nothing" }, ...KEYS.map(k => ({ value: k, label: k }))];
 function renderWatchAction() {
-  const w = P().watch, act = w.action || "center";
+  const w = P().watch, nm = isName(), act = nm && w.action === "spot" ? "center" : (w.action || "center");
   document.querySelectorAll("[data-act][aria-pressed]").forEach(b => { if (["center", "spot", "steps"].includes(b.dataset.act)) b.setAttribute("aria-pressed", act === b.dataset.act); });
   document.querySelectorAll("[data-wbtn]").forEach(b => b.setAttribute("aria-pressed", (w.button || "left") === b.dataset.wbtn));
-  $("actSpot").hidden = act !== "spot"; $("actClick").hidden = act === "steps";
+  $("actSpot").hidden = act !== "spot"; $("actClick").hidden = act === "steps" || nm; $("nameDo").hidden = !nm || act === "steps";
   $("spotText").innerHTML = w.spot_x != null ? `${w.spot_x}, ${w.spot_y}` : '<span class="muted" style="font-size:14px;font-weight:500">Spot not set</span>';
   $("clickSpotBtn").textContent = w.spot_x != null ? "Change" : "Set spot";
   $("keyDelayWrap").hidden = !w.key_after;
   const hasArea = w.grid && w.grid.length;
-  $("actHint").textContent = act === "center" ? (hasArea ? `When it starts, Tapline clicks the middle of the watched area${w.key_after ? ` and presses ${w.key_after}` : ""}.` : "Tapline will click the middle of the area you select in step 1.")
+  $("actCenterLbl").textContent = nm ? "Press the button" : isAny() ? "Click the button" : "Click the area";
+  $("actHint").textContent = nm ? (act === "steps" ? "When it turns ready, Tapline runs the steps from the Steps tab once." : `When it turns ready, Tapline presses "${w.name || "New leads"}", waits ${w.wait_min ?? 250} to ${w.wait_max ?? 400} ms${(w.confirm || "").trim() ? `, then presses "${w.confirm.trim()}"${w.enter_fallback !== false ? " (or Enter if it doesn't show up)" : ""}` : ""}.`) : act === "center" ? (isAny() ? `When it starts, Tapline clicks the button where it found it${w.key_after ? ` and presses ${w.key_after}` : ""}.` : hasArea ? `When it starts, Tapline clicks the middle of the watched area${w.key_after ? ` and presses ${w.key_after}` : ""}.` : "Tapline will click the middle of the area you select in step 1.")
     : act === "spot" ? `When it starts, Tapline clicks the spot you set${w.key_after ? ` and presses ${w.key_after}` : ""}.`
     : "When it starts, Tapline runs the steps from the Steps tab once.";
-  document.querySelectorAll("[data-wk]").forEach(h => stepper(h, h.dataset.wk, () => w[h.dataset.wk] ?? (h.dataset.wk === "key_delay_ms" ? 300 : 0), v => { w[h.dataset.wk] = v; renderWatchAction(); }));
+  document.querySelectorAll("[data-wk]").forEach(h => stepper(h, h.dataset.wk, () => w[h.dataset.wk] ?? (h.dataset.wk === "key_delay_ms" ? 300 : 0), v => { w[h.dataset.wk] = v; if (h.dataset.wk === "wait_min" && (w.wait_max ?? 400) < v) w.wait_max = v; if (h.dataset.wk === "wait_max" && (w.wait_min ?? 250) > v) w.wait_min = v; renderWatchAction(); }));
   dropdown($("wKeyDD"), { label: "Key to press after the click", value: w.key_after ?? "Enter", items: WKEYS, onPick: v => { w.key_after = v; save(); renderWatchAction(); } });
 }
 document.querySelectorAll("#watch [data-act]").forEach(b => b.addEventListener("click", () => { P().watch.action = b.dataset.act; save(); renderWatchAction(); }));
@@ -546,11 +613,100 @@ $("clickSpotBtn").addEventListener("click", async () => {
   catch (e) { $("spotHint").textContent = String(e); $("spotHint").className = "hint err-text"; }
   $("clickSpotBtn").disabled = false; picking = false;
 });
+const nameOK = () => plat === "win" || plat === "preview";
+const scopeOf = () => { const s = P().watch.scope || "anywhere"; return s === "name" && !nameOK() ? "anywhere" : s; };
+const isName = () => scopeOf() === "name";
+const isAny = () => scopeOf() === "anywhere";
+const READY = [{ value: "yellow", label: "Yellow" }, { value: "orange", label: "Orange" }, { value: "red", label: "Red" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }, { value: "picked", label: "The color I picked" }, { value: "change", label: "Any other color" }];
+function renderName() {
+  const w = P().watch, nm = isName();
+  $("nameBox").hidden = !nm; $("picBox").hidden = nm; $("nameWhen").hidden = !nm; $("picWhen").hidden = nm;
+  $("nameMore").hidden = !nm; $("trigHint").hidden = nm; $("logCard").hidden = !nm; $("checkRow").hidden = !nm; $("liveMeter").hidden = nm;
+  $("actSpotBtn").hidden = nm; $("watchIntro").textContent = nm
+    ? "Watch finds a button by its name and keeps an eye on its color. When it changes, Tapline presses it and does what you set below, by itself."
+    : "Watch keeps an eye on part of your screen. When it changes, Tapline does what you set below, by itself. Everything for Watch is on this tab.";
+  if (!nm) return;
+  if (document.activeElement !== $("wName")) $("wName").value = w.name ?? "New leads";
+  if (document.activeElement !== $("wConfirm")) $("wConfirm").value = w.confirm ?? "";
+  if (document.activeElement !== $("wStops")) $("wStops").value = (w.stop_texts || []).join("\n");
+  if (document.activeElement !== $("wFollowText")) $("wFollowText").value = w.follow_text ?? "";
+  if (document.activeElement !== $("wFollowBtn")) $("wFollowBtn").value = w.follow_button ?? "";
+  const items = READY.map(r => r.value === "picked" && w.ready_color ? { ...r, note: "#" + w.ready_color.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase() } : r);
+  dropdown($("wReadyDD"), { label: "Color that means ready", value: w.ready || "yellow", items, onPick: v => { if (v === "picked" && !w.ready_color) { $("readyHint").textContent = "Open the page while the button shows the new color, then press Use its color now."; $("readyHint").className = "hint err-text"; return; } w.ready = v; save(); renderName(); } });
+  $("readyHint").className = "hint";
+  $("readyHint").textContent = w.ready === "change" ? "Tapline remembers the button's color when Watch starts and presses it when that changes. Start Watch while the button looks normal."
+    : w.ready === "picked" ? "Tapline presses it when it shows the color you picked."
+    : `Tapline presses it when the button turns ${w.ready || "yellow"}. It doesn't press while your mouse is over the button.`;
+  $("wInvoke").setAttribute("aria-checked", (w.click_with || "invoke") !== "mouse");
+  $("wEnterFb").setAttribute("aria-checked", w.enter_fallback !== false);
+  $("wEnterFb").hidden = !(w.confirm || "").trim();
+  $("nameDo").hidden = w.action === "steps";
+  if (!$("liveText").dataset.name) { $("liveText").textContent = "Press Check now to see if Tapline can find it"; $("liveText").className = "muted"; $("liveDiff").textContent = ""; }
+}
+const txt = (id, f) => $(id).addEventListener("input", () => { f($(id).value); save(); });
+txt("wName", v => { P().watch.name = v.trim() ? v : "New leads"; $("liveText").dataset.name = ""; });
+txt("wConfirm", v => { P().watch.confirm = v.trim(); $("wEnterFb").hidden = !v.trim(); });
+txt("wStops", v => { P().watch.stop_texts = v.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 10); });
+txt("wFollowText", v => { P().watch.follow_text = v.trim(); });
+txt("wFollowBtn", v => { P().watch.follow_button = v.trim(); });
+$("wName").addEventListener("blur", () => { if (!$("wName").value.trim()) $("wName").value = "New leads"; });
+$("wInvoke").addEventListener("click", () => { const w = P().watch; w.click_with = (w.click_with || "invoke") === "mouse" ? "invoke" : "mouse"; save(); renderName(); });
+$("wEnterFb").addEventListener("click", () => { const w = P().watch; w.enter_fallback = w.enter_fallback === false; save(); renderName(); });
+$("pickColorBtn").addEventListener("click", async () => {
+  $("pickColorBtn").disabled = true;
+  try { await save(true); const hx = await call("name_pick_color"); adopt(S, (await call("get_all")).settings); renderName(); $("readyHint").textContent = `Saved #${hx}. Tapline presses the button when it shows this color.`; $("readyHint").className = "hint ok-text"; }
+  catch (e) { $("readyHint").textContent = String(e); $("readyHint").className = "hint err-text"; }
+  $("pickColorBtn").disabled = false;
+});
+$("checkBtn").addEventListener("click", async () => {
+  $("checkBtn").disabled = true; $("liveText").textContent = "Looking..."; $("liveText").className = "muted"; $("liveText").dataset.name = "1";
+  try {
+    await save(true); const r = await call("name_check");
+    if (!r.found) { $("liveText").textContent = r.note; $("liveText").className = "err-text"; $("checkInfo").textContent = `${r.took_ms} ms`; $("liveDiff").textContent = ""; }
+    else {
+      $("liveText").textContent = r.note || (r.ready ? `Found "${r.name}". It's ready now, so Watch would press it.` : `Found "${r.name}". Not ready yet, so Watch would wait.`);
+      $("liveText").className = r.note ? "err-text" : r.ready ? "ok-text" : "";
+      $("liveDiff").textContent = r.color ? `#${r.color}${r.family && r.family !== "none" ? " · " + r.family : ""}` : "";
+      $("checkInfo").textContent = `in ${r.window || "a window"} · ${r.took_ms} ms` + (P().watch.confirm && r.confirm ? ` · "${P().watch.confirm}" is showing` : "");
+    }
+  } catch (e) { $("liveText").textContent = String(e); $("liveText").className = "err-text"; }
+  $("checkBtn").disabled = false;
+});
+let WLOG = [];
+function paintLog() {
+  const el = $("wLog"), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 20;
+  el.innerHTML = WLOG.length ? WLOG.slice(-300).map(l => `<span${/  SHOT/.test(l) ? ' class="shot"' : ""}>${esc(l)}</span>`).join("\n") : '<span class="muted">Nothing yet. Every press shows up here with how fast it was.</span>';
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+async function loadLog() { try { WLOG = await call("watch_log"); } catch { WLOG = []; } paintLog(); }
+on("wlog", ({ payload }) => { WLOG.push(String(payload)); if (WLOG.length > 400) WLOG = WLOG.slice(-300); paintLog(); });
+$("logClear").addEventListener("click", async () => { await call("clear_watch_log"); WLOG = []; paintLog(); });
+$("logOpen").addEventListener("click", () => call("open_watch_log").catch(() => {}));
+document.querySelectorAll("[data-scope]").forEach(b => b.addEventListener("click", () => {
+  const w = P().watch; if (scopeOf() === b.dataset.scope) return;
+  w.scope = b.dataset.scope; $("liveText").dataset.name = ""; if (b.dataset.scope === "anywhere") { w.mode = "match"; if (w.tolerance === 2) w.tolerance = 12; }
+  $("liveText").textContent = "Checking..."; $("liveText").className = "muted"; $("liveDiff").textContent = ""; $("liveBar").style.width = "0";
+  save(); render();
+}));
 function renderWatchSetup() {
-  const w = P().watch;
+  const w = P().watch, any = isAny();
+  document.querySelectorAll("[data-scope]").forEach(b => b.setAttribute("aria-pressed", scopeOf() === b.dataset.scope));
+  $("scopeName").hidden = !nameOK();
+  renderName();
+  $("scopeHint").textContent = isName() ? "Best for a button in a web page or app, like New leads. Fastest and works on two screens." : any
+    ? "Tapline searches both screens for your snapshot, so it still works if the window moves or the button scrolls."
+    : "Tapline watches only the exact place you snipped. Keep that window still.";
+  if (!$("trigHint").textContent || $("trigHint").dataset.auto === "1") {
+    $("trigHint").textContent = any ? "Snip the button while it shows the new color, like a partial screenshot." : "Drag a box around the area to watch, like a partial screenshot.";
+    $("trigHint").className = "hint"; $("trigHint").dataset.auto = "1";
+  }
+  $("modeWrap").hidden = any;
+  if (isName()) { $("watchBtn").textContent = watching ? "Stop watching" : "Start watching"; $("watchBtn").classList.toggle("stop", watching); $("macWatchNote").hidden = true; renderWatchAction(); renderName(); return; }
   drawSnap(); renderWatchAction();
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", (w.mode || "match") === b.dataset.mode));
-  $("modeHint").textContent = (w.mode === "change")
+  $("modeHint").textContent = any
+    ? "It starts as soon as your snapshot shows up anywhere on your screens. Lower Allowed difference if it starts on the wrong thing."
+    : (w.mode === "change")
     ? "Take the snapshot while the area looks normal. Tapline starts when something in it changes, like a new number or badge."
     : "Take the snapshot while the button shows its new state. Tapline starts when the area looks like that again.";
   $("watchBtn").textContent = watching ? "Stop watching" : "Start watching";
@@ -564,7 +720,7 @@ document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click"
   if (m === "match" && w.tolerance === 2) w.tolerance = 12;
   w.mode = m; save(); render();
 }));
-function trigMsg(t, kind) { $("trigHint").textContent = t; $("trigHint").className = "hint" + (kind === "err" ? " err-text" : kind === "ok" ? " ok-text" : ""); }
+function trigMsg(t, kind) { $("trigHint").dataset.auto = "0"; $("trigHint").textContent = t; $("trigHint").className = "hint" + (kind === "err" ? " err-text" : kind === "ok" ? " ok-text" : ""); }
 $("snipBtn").addEventListener("click", async () => {
   if (picking || watching) { if (watching) trigMsg("Stop watching before choosing a new area.", "err"); return; }
   trigMsg("");
@@ -576,7 +732,7 @@ $("spotBtn").addEventListener("click", async () => {
   $("spotBtn").disabled = false; picking = false;
 });
 let justSnipped = false;
-on("snipped", async () => { S = (await call("get_all")).settings; renderWatchSetup(); trigMsg("Saved. Turn Watch on whenever you're ready.", "ok"); justSnipped = true; });
+on("snipped", async () => { adopt(S, (await call("get_all")).settings); renderWatchSetup(); trigMsg("Saved. Turn Watch on whenever you're ready.", "ok"); justSnipped = true; });
 on("snip_error", ({ payload }) => trigMsg(String(payload), "err"));
 async function toggleWatch() {
   try { await save(true); await call("set_watch", { on: !watching }); }
@@ -584,7 +740,8 @@ async function toggleWatch() {
 }
 $("watchBtn").addEventListener("click", toggleWatch);
 function showLive(diff, matched) {
-  if (diff == null) return;
+  if (diff == null || isName()) return;
+  if (isAny()) { $("liveText").textContent = matched ? "Found it. Running" : "Not on your screens right now"; $("liveText").className = matched ? "ok-text" : "muted"; $("liveDiff").textContent = matched ? `${Math.round((1 - diff) * 100)}% match` : ""; $("liveBar").style.width = matched ? Math.round((1 - diff) * 100) + "%" : "0"; return; }
   const pct = Math.round(diff * 100);
   $("liveDiff").textContent = `${pct}% different`;
   $("liveBar").style.width = Math.min(100, pct) + "%";
@@ -596,16 +753,23 @@ function setWatchStatus(w) {
   $("wDot").className = "dot " + (w.state === "armed" ? "ok" : w.state === "running" ? "busy" : w.state === "error" ? "err" : w.on ? "busy" : "");
   $("wText").textContent = w.text; $("wText").className = w.state === "error" ? "err-text" : "";
   showLive(w.diff, w.matched);
+  if (isName() && w.on) { $("liveText").dataset.name = "1"; $("liveText").textContent = w.text; $("liveText").className = w.state === "reset" ? "muted" : w.state === "cooldown" ? "ok-text" : ""; }
   renderWatchSetup(); renderRun();
 }
 // live preview while the Watch tab is open and Watch is off
 setInterval(async () => {
-  if ($("watch").hidden || watching || picking) return;
+  if ($("watch").hidden || watching || picking || isName()) return;
   const w = P().watch; if (!w.grid || !w.grid.length) { $("liveText").textContent = "Select an area first"; $("liveText").className = "muted"; $("liveDiff").textContent = ""; $("liveBar").style.width = "0"; return; }
   try {
     const r = await call("watch_probe");
     if (r.covered) { $("liveText").textContent = "Tapline's window is covering the area. Move it away, or use the mini bar."; $("liveText").className = "err-text"; $("liveDiff").textContent = ""; $("liveBar").style.width = "0"; return; }
-    showLive(r.diff, r.matched);
+    if (isAny()) {
+      $("liveDiff").textContent = r.found ? `${Math.round((1 - r.diff) * 100)}% match` : "";
+      $("liveBar").style.width = r.found ? Math.round((1 - r.diff) * 100) + "%" : "0";
+      $("liveText").textContent = r.found ? `Found it at ${r.found[0]}, ${r.found[1]}. Would click now` : "Not on your screens right now";
+      $("liveText").className = r.found ? "ok-text" : "muted";
+    } else showLive(r.diff, r.matched);
+    if (justSnipped && isAny()) { justSnipped = false; if (!r.found) trigMsg("Saved, but Tapline can't see it on screen right now. If the button has gone back to normal, that's fine: it starts when the new color shows up.", ""); }
     if (justSnipped) { justSnipped = false; if (r.diff > .2) trigMsg(`The area already looks ${Math.round(r.diff * 100)}% different from the snapshot. Something in it keeps changing, or something was in front of it. Try Select again with a smaller area.`, "err"); }
   }
   catch (e) { $("liveText").textContent = String(e); $("liveText").className = "err-text"; }
@@ -624,7 +788,7 @@ on("rec", async ({ payload: r }) => {
   $("recBtn").innerHTML = r.on ? `${I.stop}<span>Stop</span>` : `<span class="recdot"></span><span>Record</span>`;
   $("recText").textContent = r.on ? `${r.text} · Stop with the button, ${S.hotkey} or Esc` : r.text;
   $("recText").className = r.on ? "hint" : r.count ? "hint ok-text" : "hint";
-  if (!r.on && r.count) { S = (await call("get_all")).settings; render(); selectTab("steps"); }
+  if (!r.on && r.count) { adopt(S, (await call("get_all")).settings); render(); selectTab("steps"); }
 });
 
 // ---------- run ----------
@@ -673,7 +837,7 @@ $("dlg").addEventListener("keydown", e => { if (e.key === "Escape") closeDlg(und
 const newId = () => "p" + Date.now().toString(36);
 async function presetAction(v) {
   const p = P();
-  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300 } }; S.presets.push(np); S.active = np.id; }
+  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke" } }; S.presets.push(np); S.active = np.id; }
   else if (v === "@dup") { const np = structuredClone(p); np.id = newId(); np.name = (p.name + " copy").slice(0, 40); S.presets.push(np); S.active = np.id; }
   else if (v === "@share") { await sharePreset(p); return; }
   else if (v === "@import") { await importPreset(); return; }
@@ -800,7 +964,7 @@ function chime() {
   S = all.settings; plat = all.platform; applyAccent(); ver = all.version; running = all.running; watching = all.watching; LOG = all.log;
   $("autostart").setAttribute("aria-checked", all.autostart);
   render(); setWatchStatus({ on: watching, state: watching ? "armed" : "off", text: watching ? "Watching for the snapshot" : "Watch is off" });
-  $("recMac").hidden = plat !== "mac";
+  $("recMac").hidden = plat !== "mac"; loadLog();
   if (!all.hotkey_ok) { toast(`${S.hotkey} couldn't be set up. Pick another key here.`); }
   checkUpdates(false); setInterval(() => checkUpdates(false), 2 * 3600 * 1000);
   let lastCheck = Date.now();

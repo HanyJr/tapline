@@ -22,7 +22,7 @@ Tapline runs a short sequence of clicks and key presses, repeats it as many time
 
 | | |
 |---|---|
-| **Watch mode** | Snip an area of the screen like a partial screenshot. When it **looks like your snapshot** or **changes from it** (a new badge, number or color), Tapline clicks it (or a spot you choose), presses a key if you want, then waits for it to go back to normal and a cooldown. Its own workflow, all on the Watch tab. |
+| **Watch mode** | **Button by name** (Windows): type the button's words, like *New leads*, and Tapline finds it in any window on either screen, watches its color every 20 ms, presses it the moment it turns your color, then presses a follow-up button like *Confirm* (or Enter). Every press is logged with how many milliseconds it took. Or snip an area of the screen like a partial screenshot. When it **looks like your snapshot** or **changes from it** (a new badge, number or color), Tapline clicks it (or a spot you choose), presses a key if you want, then waits for it to go back to normal and a cooldown. Its own workflow, all on the Watch tab. |
 | **Record** | Press Record, do your clicks, keys and typing once, press Stop. Tapline turns it into steps with the same timing, saved as a new preset. |
 | **Steps** | Build a sequence: click (left, right or double), press a key with Ctrl / Shift / Alt / Cmd, type text, or wait. Each step has its own pause. |
 | **Make sure it worked** | For any click, Tapline checks that something changed near it, such as a popup opening or a button changing. If not, it clicks again, up to the number of tries you set, and stops with a clear message if it still didn't work. |
@@ -71,7 +71,16 @@ Tapline runs a short sequence of clicks and key presses, repeats it as many time
 
 **Let Watch do it by itself**
 
-Everything for Watch is on the Watch tab, separate from Run and Steps:
+Everything for Watch is on the Watch tab, separate from Run and Steps.
+
+*Button by name (Windows, the default there):*
+1. **What to watch:** type the words on the button. *New leads* is filled in for you; change it to any other button.
+2. **When to start:** pick the color that means ready (yellow by default), press **Use its color now** while the button shows it, or choose **Any other color**.
+3. **What to do:** Tapline presses the button without moving your mouse, waits a random 250 to 400 ms, then presses the button named *Confirm* (or Enter if it doesn't show up). Change any of these, or run your steps instead.
+4. **Extras:** words that switch Watch off when they show up, and an optional "when this shows up, press that button".
+5. Press **Check now** to see if Tapline can find it, then **Start watching**. The **Watch log** shows every press and its timing.
+
+*Picture anywhere / Exact spot (Windows and Mac):*
 1. **What to watch:** press **Select area** and drag a box around the button, like a partial screenshot (or **Watch one spot**).
 2. **When to start:** **Looks like the snapshot** (snip it while it shows the new state) or **Changes from it** (snip it while it looks normal). **Right now** shows how different the area is.
 3. **What to do:** **Click the area** (its middle, the default), **Click a spot** you set, or **Run my steps** from the Steps tab. Choose the mouse button, the key to press after (Enter by default), the mouse travel and the pause before the key, in milliseconds.

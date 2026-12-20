@@ -3,6 +3,7 @@
 
 mod input;
 mod pixel;
+mod uia;
 
 use enigo::{Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings as EnigoSettings};
 use serde::{Deserialize, Serialize};
@@ -83,6 +84,26 @@ struct Watch {
     travel_ms: u32,      // mouse travel time to the click
     key_after: String,   // key to press after the click, "" for none
     key_delay_ms: u32,   // pause between the click and the key
+    // where to look: "anywhere" = search every screen for the snapshot, "spot" = only the snipped area
+    scope: Option<String>,
+    tpl: Vec<[u8; 3]>, // snapshot at half size, for searching the screens
+    tw: u32,
+    th: u32,
+    tscale: f64, // Windows: scaling of the screen the snapshot was taken on
+    // "Button by name" (Windows): find the button through UI Automation, watch one pixel of it
+    name: String,             // part of the button's name, e.g. "New leads"
+    ready: String,            // "yellow" | "orange" | "red" | "green" | "blue" | "picked" | "change"
+    ready_color: Option<[u8; 3]>,
+    gap_ms: u32,              // at most one press this often
+    wait_min: u32,            // wait after pressing, before Confirm / Enter
+    wait_max: u32,
+    confirm: String,          // button to press next, "" for none
+    confirm_ms: u32,          // keep looking for it this long
+    enter_fallback: bool,     // press Enter if it doesn't show up
+    stop_texts: Vec<String>,  // switch Watch off when one of these shows up
+    follow_text: String,      // when this shows up...
+    follow_button: String,    // ...press this button once
+    click_with: String,       // "invoke" (no mouse) | "mouse"
 }
 
 impl Default for Watch {
@@ -90,12 +111,28 @@ impl Default for Watch {
         Watch {
             x: None, y: None, w: 1, h: 1, color: None, grid: vec![], gw: 0, gh: 0, mode: "match".into(), tolerance: 12, cooldown: 10.0,
             action: "center".into(), spot_x: None, spot_y: None, button: "left".into(), travel_ms: 0, key_after: "Enter".into(), key_delay_ms: 300,
+            scope: None, tpl: vec![], tw: 0, th: 0, tscale: 1.0,
+            name: "New leads".into(), ready: "yellow".into(), ready_color: None, gap_ms: 3000, wait_min: 250, wait_max: 400,
+            confirm: "Confirm".into(), confirm_ms: 2000, enter_fallback: true, stop_texts: vec![], follow_text: String::new(),
+            follow_button: String::new(), click_with: "invoke".into(),
         }
     }
 }
 
 impl Watch {
+    fn by_name(&self) -> bool {
+        self.scope.as_deref() == Some("name")
+    }
+    fn anywhere(&self) -> bool {
+        self.scope.as_deref() == Some("anywhere")
+    }
     fn ready(&self) -> bool {
+        if self.by_name() {
+            return !self.name.trim().is_empty();
+        }
+        if self.anywhere() {
+            return !self.tpl.is_empty() && self.tpl.len() == (self.tw * self.th) as usize;
+        }
         self.x.is_some() && self.y.is_some() && !self.grid.is_empty() && self.grid.len() == (self.gw * self.gh) as usize
     }
     /// Share of the area that differs from the snapshot right now, and whether that triggers.
@@ -178,6 +215,37 @@ impl Settings {
             p.round_wait = p.round_wait.clamp(0.0, 600.0);
             p.watch.tolerance = p.watch.tolerance.clamp(1, 100);
             p.watch.cooldown = p.watch.cooldown.clamp(1.0, 3600.0);
+            // Windows starts on "Button by name"; other systems on "Picture anywhere"
+            if p.watch.scope.is_none() {
+                p.watch.scope = Some(if cfg!(target_os = "windows") { "name" } else { "anywhere" }.into());
+            }
+            if !cfg!(target_os = "windows") && p.watch.by_name() {
+                p.watch.scope = Some("anywhere".into()); // by-name needs Windows UI Automation
+            }
+            if !["name", "anywhere", "spot"].contains(&p.watch.scope.as_deref().unwrap_or("")) {
+                p.watch.scope = Some("anywhere".into());
+            }
+            if p.watch.name.trim().is_empty() {
+                p.watch.name = "New leads".into();
+            }
+            p.watch.name = p.watch.name.chars().take(80).collect();
+            if !["yellow", "orange", "red", "green", "blue", "picked", "change"].contains(&p.watch.ready.as_str()) {
+                p.watch.ready = "yellow".into();
+            }
+            if p.watch.ready == "picked" && p.watch.ready_color.is_none() {
+                p.watch.ready = "yellow".into();
+            }
+            p.watch.gap_ms = p.watch.gap_ms.clamp(500, 600_000);
+            p.watch.wait_min = p.watch.wait_min.min(10_000);
+            p.watch.wait_max = p.watch.wait_max.clamp(p.watch.wait_min, 10_000);
+            p.watch.confirm_ms = p.watch.confirm_ms.clamp(100, 30_000);
+            p.watch.stop_texts = p.watch.stop_texts.iter().map(|t| t.trim().chars().take(200).collect::<String>()).filter(|t| !t.is_empty()).take(10).collect();
+            if p.watch.click_with != "mouse" {
+                p.watch.click_with = "invoke".into();
+            }
+            if !(0.5..=4.0).contains(&p.watch.tscale) {
+                p.watch.tscale = 1.0;
+            }
             if !["center", "spot", "steps"].contains(&p.watch.action.as_str()) {
                 p.watch.action = "center".into();
             }
@@ -437,7 +505,27 @@ fn start_run(app: &AppHandle, trigger: &str) -> Result<(), String> {
         let s = sh.settings.lock().unwrap();
         (s.active_preset(), s.corner_stop)
     };
+    let _ = corner;
     let preset = if trigger == "watch" { watch_sequence(&active)? } else { active };
+    start_prepared(app, trigger, preset)
+}
+
+/// Start a Watch run at the place the snapshot was just found.
+fn start_watch_run(app: &AppHandle, found: Option<Found>) -> Result<(), String> {
+    let mut p = app.state::<Arc<Shared>>().settings.lock().unwrap().active_preset();
+    if let Some(f) = found {
+        p.watch.x = Some(f.x);
+        p.watch.y = Some(f.y);
+        p.watch.w = f.w;
+        p.watch.h = f.h;
+    }
+    let seq = watch_sequence(&p)?;
+    start_prepared(app, "watch", seq)
+}
+
+fn start_prepared(app: &AppHandle, trigger: &str, preset: Preset) -> Result<(), String> {
+    let sh = app.state::<Arc<Shared>>().inner().clone();
+    let corner = sh.settings.lock().unwrap().corner_stop;
     if preset.steps.is_empty() {
         return Err("Add at least one step first".into());
     }
@@ -728,6 +816,77 @@ fn covers_area(app: &AppHandle, w: &Watch) -> bool {
     own_rects(app).iter().any(|&(rx, ry, rw, rh)| x < rx + rw && ax2 > rx && y < ry + rh && ay2 > ry)
 }
 
+/// Where the snapshot was found: x, y, width, height in mouse coordinates, and how different it was.
+#[derive(Clone, Copy)]
+struct Found {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    diff: f64,
+}
+
+/// Look for the snapshot on every connected screen. Tapline's own windows are blanked out first,
+/// so its snapshot preview can never be mistaken for the real button.
+fn search_screens(app: &AppHandle, w: &Watch) -> Result<Option<Found>, String> {
+    let base = pixel::Tpl::new(w.tpl.clone(), w.tw as usize, w.th as usize);
+    let own = own_rects(app);
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let limit = w.tolerance as f64 / 100.0;
+    let mut best: Option<Found> = None;
+    let mut read_any = false;
+    let mut last_err = String::from("Could not read the screen");
+    for m in monitors {
+        let k = m.scale_factor();
+        let (p, z) = (m.position(), m.size());
+        let (mx, my, mw, mh) = if cfg!(target_os = "macos") {
+            ((p.x as f64 / k) as i32, (p.y as f64 / k) as i32, (z.width as f64 / k) as i32, (z.height as f64 / k) as i32)
+        } else {
+            (p.x, p.y, z.width as i32, z.height as i32)
+        };
+        let (px, pw, ph) = match pixel::read_area(mx, my, mw, mh) {
+            Ok(v) => v,
+            Err(e) => {
+                last_err = e;
+                continue;
+            }
+        };
+        read_any = true;
+        let (sw, sh) = ((mw / 2).max(1) as usize, (mh / 2).max(1) as usize);
+        let mut scr = pixel::resize(&px, pw, ph, sw, sh);
+        for &(rx, ry, rw, rh) in &own {
+            let x0 = ((rx - mx) / 2).clamp(0, sw as i32) as usize;
+            let x1 = ((rx + rw - mx) / 2 + 1).clamp(0, sw as i32) as usize;
+            let y0 = ((ry - my) / 2).clamp(0, sh as i32) as usize;
+            let y1 = ((ry + rh - my) / 2 + 1).clamp(0, sh as i32) as usize;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    scr[y * sw + x] = [255, 0, 255];
+                }
+            }
+        }
+        // a screen with different scaling shows the button bigger or smaller (Windows)
+        let f = if cfg!(target_os = "macos") { 1.0 } else { k / w.tscale.max(0.1) };
+        let scaled;
+        let t = if (f - 1.0).abs() > 0.05 {
+            scaled = base.scaled(f);
+            &scaled
+        } else {
+            &base
+        };
+        if let Some((fx, fy, d)) = pixel::find(&scr, sw, sh, t, limit) {
+            let hit = Found { x: mx + fx as i32 * 2, y: my + fy as i32 * 2, w: t.w as i32 * 2, h: t.h as i32 * 2, diff: d };
+            if best.map(|b| d < b.diff).unwrap_or(true) {
+                best = Some(hit);
+            }
+        }
+    }
+    if !read_any {
+        return Err(last_err);
+    }
+    Ok(best)
+}
+
 const COVERED: &str = "Tapline's window is covering the watched area. Move it away, or use the mini bar.";
 
 // ---------------------------------------------------------------- watch mode
@@ -749,13 +908,34 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
     let sh = app.state::<Arc<Shared>>().inner().clone();
     let preset = sh.settings.lock().unwrap().active_preset();
     let w = &preset.watch;
+    if w.by_name() {
+        if !w.ready() {
+            return Err("Type the name of the button to watch".into());
+        }
+        uia::Uia::new()?;
+        if w.action == "steps" {
+            watch_sequence(&preset)?;
+        }
+        let gen = sh.watch_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        sh.watching.store(true, Ordering::SeqCst);
+        refresh_tray(app);
+        let (app2, sh2, id) = (app.clone(), sh.clone(), preset.id.clone());
+        thread::spawn(move || {
+            name_watch(app2.clone(), sh2.clone(), gen, id);
+            if sh2.watch_gen.load(Ordering::SeqCst) == gen && sh2.watching.swap(false, Ordering::SeqCst) {
+                emit_watch(&app2, WatchStatus { on: false, state: "off", text: "Watch is off".into(), diff: None, matched: false });
+            }
+            refresh_tray(&app2);
+        });
+        return Ok(());
+    }
     if !w.ready() {
         return Err("Select the area to watch first".into());
     }
     if !pixel::has_permission(true) {
         return Err("Allow Tapline under Privacy & Security, Screen Recording, then reopen it".into());
     }
-    if covers_area(app, w) {
+    if !w.anywhere() && covers_area(app, w) {
         return Err(COVERED.into());
     }
     let seq = watch_sequence(&preset)?;
@@ -764,7 +944,11 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
             return Err(format!("Set the click spot for step {} on the Steps tab, or pick another action in Watch", i + 1));
         }
     }
-    w.probe()?;
+    if w.anywhere() {
+        search_screens(app, w)?;
+    } else {
+        w.probe()?;
+    }
 
     let gen = sh.watch_gen.fetch_add(1, Ordering::SeqCst) + 1;
     sh.watching.store(true, Ordering::SeqCst);
@@ -798,13 +982,18 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
             if !w.ready() {
                 break;
             }
-            if covers_area(&app, &w) {
+            if !w.anywhere() && covers_area(&app, &w) {
                 hits = 0;
                 emit_watch(&app, WatchStatus { on: true, state: "reset", text: COVERED.into(), diff: None, matched: false });
                 thread::sleep(Duration::from_millis(400));
                 continue;
             }
-            match w.probe() {
+            let reading: Result<(f64, bool, Option<Found>), String> = if w.anywhere() {
+                search_screens(&app, &w).map(|f| (f.map(|x| x.diff).unwrap_or(1.0), f.is_some(), f))
+            } else {
+                w.probe().map(|(d, m)| (d, m, None))
+            };
+            match reading {
                 Err(e) => {
                     errors += 1;
                     if errors >= 8 {
@@ -813,7 +1002,7 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
                         break;
                     }
                 }
-                Ok((d, matched)) => {
+                Ok((d, matched, found)) => {
                     errors = 0;
                     let running = sh.running.load(Ordering::SeqCst);
                     match phase {
@@ -821,7 +1010,8 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
                             hits = if matched { hits + 1 } else { 0 };
                             if hits >= 2 && !running {
                                 hits = 0;
-                                match start_run(&app, "watch") {
+                                let started = if w.anywhere() { start_watch_run(&app, found) } else { start_run(&app, "watch") };
+                                match started {
                                     Ok(()) => {
                                         phase = "running";
                                         let _ = app.emit("fired", name.clone());
@@ -859,9 +1049,9 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
                         }
                     }
                     let text = match phase {
-                        "armed" => if w.mode == "change" { "Watching for a change".to_string() } else { "Watching for the snapshot".to_string() },
+                        "armed" => if w.anywhere() { "Looking for the snapshot on your screens".to_string() } else if w.mode == "change" { "Watching for a change".to_string() } else { "Watching for the snapshot".to_string() },
                         "running" => format!("Running {name}"),
-                        "reset" => "Waiting for the area to go back to normal".to_string(),
+                        "reset" => if w.anywhere() { "Clicked. Waiting for the button to go back to normal".to_string() } else { "Waiting for the area to go back to normal".to_string() },
                         _ => format!(
                             "Ready again in {} sec",
                             cool_until.saturating_duration_since(Instant::now()).as_secs() + 1
@@ -876,7 +1066,7 @@ fn start_watch(app: &AppHandle) -> Result<(), String> {
                     emit_watch(&app, WatchStatus { on: true, state, text, diff: Some(d), matched });
                 }
             }
-            thread::sleep(Duration::from_millis(250));
+            thread::sleep(Duration::from_millis(if w.anywhere() { 300 } else { 250 }));
         }
         // only the newest watcher may switch Watch off
         if sh.watch_gen.load(Ordering::SeqCst) == gen {
@@ -1007,6 +1197,7 @@ struct Probe {
     diff: f64,
     matched: bool,
     covered: bool,
+    found: Option<(i32, i32)>,
 }
 
 #[tauri::command]
@@ -1018,9 +1209,13 @@ fn watch_probe(app: AppHandle, sh: Sh) -> Result<Probe, String> {
     if !w.ready() {
         return Err("No area selected".into());
     }
+    if w.anywhere() {
+        let f = search_screens(&app, &w)?;
+        return Ok(Probe { diff: f.map(|x| x.diff).unwrap_or(1.0), matched: f.is_some(), covered: false, found: f.map(|x| (x.x + x.w / 2, x.y + x.h / 2)) });
+    }
     let covered = covers_area(&app, &w);
     let (diff, matched) = w.probe()?;
-    Ok(Probe { diff, matched, covered })
+    Ok(Probe { diff, matched, covered, found: None })
 }
 
 /// Save one spot under the mouse as a 1 x 1 snapshot.
@@ -1035,7 +1230,7 @@ fn watch_spot(app: AppHandle, sh: Sh) -> Result<Watch, String> {
         let mut s = sh.settings.lock().unwrap();
         let id = s.active.clone();
         let p = s.presets.iter_mut().find(|p| p.id == id).ok_or("No preset")?;
-        p.watch = Watch { x: Some(x), y: Some(y), w: 1, h: 1, color: Some(c), grid: vec![c], gw: 1, gh: 1, ..p.watch.clone() };
+        p.watch = Watch { x: Some(x), y: Some(y), w: 1, h: 1, color: Some(c), grid: vec![c], gw: 1, gh: 1, scope: Some("spot".into()), ..p.watch.clone() };
         p.watch.clone()
     };
     sh.save();
@@ -1078,6 +1273,387 @@ fn watch_click_spot(app: AppHandle, sh: Sh) -> Result<(i32, i32), String> {
     sh.save();
     let _ = app.emit("snipped", ());
     Ok((x, y))
+}
+
+
+// ---------------------------------------------------------------- watch a button by name
+
+/// Colour families for "ready", like Lead Sniper's yellow test, but for any colour.
+fn color_family(c: [u8; 3]) -> &'static str {
+    let (r, g, b) = (c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (v, d) = (max, max - min);
+    let s = if max > 0.0 { d / max } else { 0.0 };
+    if s < 0.42 || v < 0.45 {
+        return "none";
+    }
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let h = if h < 0.0 { h + 360.0 } else { h };
+    match h {
+        h if !(15.0..345.0).contains(&h) => "red",
+        h if h < 35.0 => "orange",
+        h if h < 70.0 => "yellow",
+        h if (80.0..170.0).contains(&h) => "green",
+        h if (185.0..265.0).contains(&h) => "blue",
+        _ => "none",
+    }
+}
+
+fn hex(c: [u8; 3]) -> String {
+    format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+/// Does the button's colour mean "ready"? `normal` is the colour it had when Watch started.
+fn is_ready(w: &Watch, c: [u8; 3], normal: Option<[u8; 3]>) -> bool {
+    match w.ready.as_str() {
+        "picked" => w.ready_color.map(|p| pixel::distance(c, p) < 0.14).unwrap_or(false),
+        "change" => normal.map(|n| pixel::distance(c, n) > 0.12).unwrap_or(false),
+        fam => color_family(c) == fam,
+    }
+}
+
+fn now_stamp() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string()
+}
+
+/// One line in the Watch log (file + live view).
+fn wlog(app: &AppHandle, text: String) {
+    let line = format!("{}  {}", now_stamp(), text);
+    let sh = app.state::<Arc<Shared>>();
+    let path = sh.dir.join("watch.log");
+    let _ = std::fs::create_dir_all(&sh.dir);
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 2_000_000 {
+            let _ = std::fs::rename(&path, sh.dir.join("watch.old.log"));
+        }
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        use std::io::Write;
+        let _ = writeln!(f, "{line}");
+    }
+    let _ = app.emit("wlog", line);
+}
+
+fn rand_between(a: u32, b: u32) -> u32 {
+    if b <= a {
+        return a;
+    }
+    let seed = (now_ms() as u32).wrapping_mul(2654435761) ^ (std::process::id().rotate_left(7));
+    a + seed % (b - a + 1)
+}
+
+/// Watch loop for "Button by name". Runs on its own thread with its own UI Automation client.
+fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
+    let alive = || sh.watching.load(Ordering::SeqCst) && sh.watch_gen.load(Ordering::SeqCst) == gen;
+    let status = |state: &'static str, text: String| {
+        emit_watch(&app, WatchStatus { on: true, state, text, diff: None, matched: state == "running" });
+    };
+    let stop_with = |text: String| {
+        if sh.watch_gen.load(Ordering::SeqCst) == gen {
+            sh.watching.store(false, Ordering::SeqCst);
+        }
+        emit_watch(&app, WatchStatus { on: false, state: "error", text, diff: None, matched: false });
+        refresh_tray(&app);
+    };
+    let u = match uia::Uia::new() {
+        Ok(u) => u,
+        Err(e) => return stop_with(e),
+    };
+    let mut target: Option<uia::Target> = None;
+    let mut checked = Instant::now() - Duration::from_secs(10);
+    let mut last_shot = Instant::now() - Duration::from_secs(3600);
+    let mut last_status = Instant::now() - Duration::from_secs(10);
+    let mut last_texts = Instant::now() - Duration::from_secs(10);
+    let mut normal: Option<[u8; 3]> = None;
+    let mut stale_stop = true; // a stop message already on screen at the start doesn't count
+    let mut handled: Vec<(String, Instant)> = Vec::new();
+    let mut enigo = new_enigo().ok();
+    wlog(&app, "--- Watch ON".into());
+
+    while alive() {
+        let (w, notify, pname) = {
+            let s = sh.settings.lock().unwrap();
+            match s.presets.iter().find(|p| p.id == preset_id) {
+                Some(p) => (p.watch.clone(), s.notify, p.name.clone()),
+                None => break,
+            }
+        };
+        if !w.by_name() {
+            break;
+        }
+
+        // keep the button found and its position fresh (once a second)
+        if target.as_ref().map(|t| !uia::alive(t.top)).unwrap_or(false) {
+            target = None;
+        }
+        if target.is_none() || checked.elapsed() > Duration::from_millis(1000) {
+            checked = Instant::now();
+            let refreshed = target.as_ref().and_then(|t| uia::rect_of(&t.el)).filter(|r| r.2 > r.0);
+            match (refreshed, target.as_mut()) {
+                (Some(r), Some(t)) => t.rect = r,
+                _ => {
+                    target = u.find_button(&w.name);
+                    if let Some(t) = &target {
+                        wlog(&app, format!("found \"{}\" in \"{}\"", t.name, t.title));
+                    }
+                }
+            }
+        }
+        let Some(t) = target.as_ref() else {
+            if last_status.elapsed() > Duration::from_millis(500) {
+                last_status = Instant::now();
+                status("reset", format!("Looking for a button named \"{}\". Open the page that has it.", w.name));
+            }
+            thread::sleep(Duration::from_millis(250));
+            continue;
+        };
+
+        // stop messages and the follow-up button, a few times a second
+        if last_texts.elapsed() > Duration::from_millis(250) {
+            last_texts = Instant::now();
+            if !w.stop_texts.is_empty() {
+                match u.find_text(t.top, &w.stop_texts) {
+                    Some((_, full)) if !stale_stop => {
+                        wlog(&app, format!("message: {full}"));
+                        wlog(&app, "--- Watch OFF (stop message)".into());
+                        return stop_with(format!("Watch stopped: \"{}\" showed up", full.chars().take(120).collect::<String>()));
+                    }
+                    Some(_) => {}
+                    None => stale_stop = false,
+                }
+            } else {
+                stale_stop = false;
+            }
+            if !w.follow_text.trim().is_empty() && !w.follow_button.trim().is_empty() {
+                handled.retain(|(_, at)| at.elapsed() < Duration::from_secs(120));
+                if let Some((_, full)) = u.find_text(t.top, &[w.follow_text.clone()]) {
+                    if !handled.iter().any(|(txt, _)| *txt == full) {
+                        handled.push((full.clone(), Instant::now()));
+                        wlog(&app, format!("seen: {full}"));
+                        let deadline = Instant::now() + Duration::from_secs(5);
+                        thread::sleep(Duration::from_millis(rand_between(200, 600) as u64));
+                        while Instant::now() < deadline && alive() {
+                            if let Some(b) = u.find_button_in(t.top, w.follow_button.trim()) {
+                                if uia::press(&b).is_ok() {
+                                    wlog(&app, format!("\"{}\" pressed", w.follow_button.trim()));
+                                    break;
+                                }
+                            }
+                            thread::sleep(Duration::from_millis(100));
+                        }
+                    }
+                }
+            }
+        }
+
+        // the colour check: one pixel just inside the button's left edge
+        let (l, tp, r, b) = t.rect;
+        let (sx, sy) = (l + 4, tp + (b - tp) / 2);
+        let covered = !uia::point_on(t.top, sx, sy);
+        let hovered = enigo.as_ref().and_then(|e| e.location().ok()).map(|(mx, my)| mx >= l && mx < r && my >= tp && my < b).unwrap_or(false);
+        let color = if covered { None } else { pixel::read(sx, sy).ok() };
+        if let Some(c) = color {
+            if normal.is_none() && !hovered && w.ready == "change" {
+                normal = Some(c);
+                wlog(&app, format!("normal colour {}", hex(c)));
+            }
+        }
+        let ready = color.map(|c| !hovered && is_ready(&w, c, normal)).unwrap_or(false);
+        let gap_left = Duration::from_millis(w.gap_ms as u64).saturating_sub(last_shot.elapsed());
+
+        if ready && gap_left.is_zero() && !sh.running.load(Ordering::SeqCst) {
+            let seen = Instant::now();
+            // make sure it hasn't moved, then press it
+            if let Some(now) = uia::rect_of(&t.el) {
+                if now != t.rect {
+                    checked = Instant::now() - Duration::from_secs(10);
+                    continue;
+                }
+            }
+            last_shot = Instant::now();
+            let c = color.unwrap_or([0, 0, 0]);
+            if w.action == "steps" {
+                let _ = start_run(&app, "watch");
+                wlog(&app, format!("SHOT  ready seen -> started the Steps tab (colour {})", hex(c)));
+            } else {
+                let pressed = if w.click_with == "mouse" {
+                    match enigo.as_mut() {
+                        Some(e) => {
+                            let (cx, cy) = ((l + r) / 2, (tp + b) / 2);
+                            move_to(e, cx, cy).and_then(|_| e.button(Button::Left, Direction::Click)).map_err(|e| e.to_string())
+                        }
+                        None => Err("mouse not available".into()),
+                    }
+                } else {
+                    uia::press(&t.el)
+                };
+                let clicked_ms = seen.elapsed().as_millis();
+                if let Err(e) = pressed {
+                    wlog(&app, format!("could not press \"{}\": {e}", w.name));
+                    target = None;
+                    continue;
+                }
+                let wait = rand_between(w.wait_min, w.wait_max);
+                thread::sleep(Duration::from_millis(wait as u64));
+                let after = Instant::now();
+                let how = if w.confirm.trim().is_empty() {
+                    if w.key_after.is_empty() {
+                        "no next step".to_string()
+                    } else if let Some(e) = enigo.as_mut() {
+                        let _ = e.key(key_from(&w.key_after).unwrap_or(Key::Return), Direction::Click);
+                        format!("{} pressed", w.key_after)
+                    } else {
+                        "no next step".to_string()
+                    }
+                } else {
+                    let deadline = Instant::now() + Duration::from_millis(w.confirm_ms as u64);
+                    let mut result = None;
+                    while Instant::now() < deadline && alive() {
+                        if let Some(btn) = u.find_button_in(t.top, w.confirm.trim()) {
+                            if uia::press(&btn).is_ok() {
+                                result = Some(format!("{} pressed {} ms after the wait", w.confirm.trim(), after.elapsed().as_millis()));
+                                break;
+                            }
+                        }
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    match result {
+                        Some(r) => r,
+                        None if !alive() => "stopped before Confirm".into(),
+                        None if w.enter_fallback => {
+                            if uia::is_foreground(t.top) {
+                                if let Some(e) = enigo.as_mut() {
+                                    let _ = e.key(Key::Return, Direction::Click);
+                                }
+                            } else {
+                                uia::post_enter(t.top);
+                            }
+                            format!("{} not found in {} s, Enter sent", w.confirm.trim(), w.confirm_ms as f64 / 1000.0)
+                        }
+                        None => format!("{} not found", w.confirm.trim()),
+                    }
+                };
+                let total = seen.elapsed().as_millis();
+                wlog(&app, format!("SHOT  ready seen -> pressed in {clicked_ms} ms | waited {wait} ms | {how} | total {total} ms (colour {})", hex(c)));
+                sh.add_log(LogEntry { at: now_ms(), preset: pname.clone(), trigger: "watch".into(), done: 1, total: 1, result: "done".into() });
+                let _ = app.emit("log", ());
+                let _ = app.emit("fired", pname.clone());
+                if notify {
+                    let _ = app.notification().builder().title("Tapline").body(format!("Pressed \"{}\" ({total} ms)", t.name)).show();
+                }
+            }
+            continue;
+        }
+
+        if last_status.elapsed() > Duration::from_millis(250) {
+            last_status = Instant::now();
+            let text = if covered {
+                format!("\"{}\" is covered by another window", t.name)
+            } else if !gap_left.is_zero() {
+                format!("Pressed. Next try allowed in {:.1} s", gap_left.as_secs_f64())
+            } else {
+                format!("Watching \"{}\" (colour {})", t.name, color.map(hex).unwrap_or_else(|| "?".into()))
+            };
+            status(if covered { "reset" } else if gap_left.is_zero() { "armed" } else { "cooldown" }, text);
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    wlog(&app, "--- Watch OFF".into());
+}
+
+#[derive(Serialize)]
+struct NameCheck {
+    found: bool,
+    name: String,
+    window: String,
+    color: Option<String>,
+    family: String,
+    ready: bool,
+    confirm: bool,
+    took_ms: u128,
+    note: String,
+}
+
+/// "Check now": what Tapline can see of the named button right now.
+#[tauri::command]
+async fn name_check(app: AppHandle) -> Result<NameCheck, String> {
+    let w = app.state::<Arc<Shared>>().settings.lock().unwrap().active_preset().watch;
+    let t0 = Instant::now();
+    let u = uia::Uia::new()?;
+    let Some(t) = u.find_button(&w.name) else {
+        return Ok(NameCheck { found: false, name: String::new(), window: String::new(), color: None, family: String::new(), ready: false, confirm: false, took_ms: t0.elapsed().as_millis(), note: format!("No button named \"{}\" in any open window. Open the page that has it, not minimized.", w.name) });
+    };
+    let (l, tp, _, b) = t.rect;
+    let (sx, sy) = (l + 4, tp + (b - tp) / 2);
+    let covered = !uia::point_on(t.top, sx, sy);
+    let c = if covered { None } else { pixel::read(sx, sy).ok() };
+    let confirm = !w.confirm.trim().is_empty() && u.find_button_in(t.top, w.confirm.trim()).is_some();
+    let ready = c.map(|c| is_ready(&w, c, None)).unwrap_or(false);
+    Ok(NameCheck {
+        found: true,
+        name: t.name.clone(),
+        window: t.title.clone(),
+        color: c.map(hex),
+        family: c.map(|c| color_family(c).to_string()).unwrap_or_default(),
+        ready,
+        confirm,
+        took_ms: t0.elapsed().as_millis(),
+        note: if covered { "Found it, but another window is covering it right now.".into() } else { String::new() },
+    })
+}
+
+/// Use the named button's current colour as the "ready" colour.
+#[tauri::command]
+async fn name_pick_color(app: AppHandle) -> Result<String, String> {
+    let sh = app.state::<Arc<Shared>>().inner().clone();
+    let name = sh.settings.lock().unwrap().active_preset().watch.name;
+    let u = uia::Uia::new()?;
+    let t = u.find_button(&name).ok_or(format!("No button named \"{name}\" on screen"))?;
+    let (l, tp, _, b) = t.rect;
+    if !uia::point_on(t.top, l + 4, tp + (b - tp) / 2) {
+        return Err("The button is covered by another window".into());
+    }
+    let c = pixel::read(l + 4, tp + (b - tp) / 2)?;
+    {
+        let mut s = sh.settings.lock().unwrap();
+        let id = s.active.clone();
+        if let Some(p) = s.presets.iter_mut().find(|p| p.id == id) {
+            p.watch.ready_color = Some(c);
+            p.watch.ready = "picked".into();
+        }
+    }
+    sh.save();
+    let _ = app.emit("snipped", ());
+    Ok(hex(c))
+}
+
+#[tauri::command]
+fn watch_log(sh: Sh) -> Vec<String> {
+    let text = std::fs::read_to_string(sh.dir.join("watch.log")).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(300)..].iter().map(|s| s.to_string()).collect()
+}
+
+#[tauri::command]
+fn clear_watch_log(sh: Sh) {
+    let _ = std::fs::write(sh.dir.join("watch.log"), "");
+}
+
+#[tauri::command]
+fn open_watch_log(app: AppHandle, sh: Sh) -> Result<(), String> {
+    let path = sh.dir.join("watch.log");
+    if !path.exists() {
+        let _ = std::fs::write(&path, "");
+    }
+    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- snip an area
@@ -1154,14 +1730,21 @@ fn snip_done(app: AppHandle, window: tauri::WebviewWindow, x: f64, y: f64, w: f6
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(600)); // let the picker fully disappear so it isn't in the snapshot
         let sh = app2.state::<Arc<Shared>>();
-        let result = pixel::read_area(ax, ay, aw, ah).map(|(px, pw, ph)| pixel::fingerprint(&px, pw, ph, 40));
+        let result = pixel::read_area(ax, ay, aw, ah).map(|(px, pw, ph)| {
+            let (grid, gw, gh) = pixel::fingerprint(&px, pw, ph, 40);
+            let (tw, th) = ((aw / 2).max(1) as usize, (ah / 2).max(1) as usize);
+            (grid, gw, gh, pixel::resize(&px, pw, ph, tw, th), tw as u32, th as u32)
+        });
         match result {
-            Ok((grid, gw, gh)) if !grid.is_empty() => {
+            Ok((grid, gw, gh, tpl, tw, th)) if !grid.is_empty() => {
                 {
                     let mut s = sh.settings.lock().unwrap();
                     let id = s.active.clone();
                     if let Some(p) = s.presets.iter_mut().find(|p| p.id == id) {
-                        p.watch = Watch { x: Some(ax), y: Some(ay), w: aw, h: ah, color: grid.first().copied(), grid, gw, gh, ..p.watch.clone() };
+                        // too small to search for: watch that exact spot instead
+                        let scope = if aw < 8 || ah < 8 { Some("spot".to_string()) } else { p.watch.scope.clone() };
+                        let tscale = if cfg!(target_os = "macos") { 1.0 } else { scale };
+                        p.watch = Watch { x: Some(ax), y: Some(ay), w: aw, h: ah, color: grid.first().copied(), grid, gw, gh, tpl, tw, th, tscale, scope, ..p.watch.clone() };
                     }
                 }
                 sh.save();
@@ -1699,7 +2282,38 @@ pub fn run_app() {
             tray.build(app)?;
             refresh_tray(&handle);
             #[cfg(debug_assertions)]
-            if std::env::var("TAPLINE_SELFTEST").is_ok() {
+            if std::env::var("TAPLINE_SELFTEST").as_deref() == Ok("watch") {
+                // Self-test: snip a red button, let it move and turn grey, then red again somewhere
+                // else. Watch must find it at its new place and click it.
+                let h = handle.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(2500));
+                    let (ax, ay, aw, ah) = (140, 130, 180, 50);
+                    let (px, pw, ph) = pixel::read_area(ax, ay, aw, ah).expect("snip");
+                    let (tw, th) = ((aw / 2) as usize, (ah / 2) as usize);
+                    let tpl = pixel::resize(&px, pw, ph, tw, th);
+                    eprintln!("SELFTEST snapshot color {:?}", tpl[tw / 6 + (th / 4) * tw]);
+                    {
+                        let sh = h.state::<Arc<Shared>>();
+                        let mut s = sh.settings.lock().unwrap();
+                        s.corner_stop = true;
+                        let id = s.active.clone();
+                        let p = s.presets.iter_mut().find(|p| p.id == id).unwrap();
+                        p.watch = Watch { x: Some(ax), y: Some(ay), w: aw, h: ah, grid: vec![[0, 0, 0]], gw: 1, gh: 1, tpl, tw: tw as u32, th: th as u32, tscale: 1.0, scope: Some("anywhere".into()), action: "center".into(), key_after: String::new(), cooldown: 2.0, ..Watch::default() };
+                    }
+                    if let Some(w) = h.get_webview_window("main") {
+                        let _ = w.set_position(tauri::PhysicalPosition::new(1180, 600));
+                    }
+                    eprintln!("SELFTEST start_watch -> {:?}", start_watch(&h));
+                    thread::sleep(Duration::from_secs(16));
+                    let sh = h.state::<Arc<Shared>>();
+                    let log: Vec<String> = sh.log.lock().unwrap().iter().map(|e| format!("{} {} {}/{}", e.trigger, e.result, e.done, e.total)).collect();
+                    eprintln!("SELFTEST runs {:?}", log);
+                    h.exit(0);
+                });
+            }
+            #[cfg(debug_assertions)]
+            if std::env::var("TAPLINE_SELFTEST").as_deref() == Ok("1") {
                 // Self-test: start a run from a background thread, exactly like Watch does.
                 let h = handle.clone();
                 thread::spawn(move || {
@@ -1748,6 +2362,11 @@ pub fn run_app() {
             capture_position,
             watch_probe,
             watch_spot,
+            name_check,
+            name_pick_color,
+            watch_log,
+            clear_watch_log,
+            open_watch_log,
             watch_click_spot,
             start_snip,
             snip_cancel,
@@ -1814,5 +2433,39 @@ mod corner_tests {
         assert!(at_outer_corner(&stacked, 0, -900));
         assert!(!at_outer_corner(&stacked, 0, -1)); // top-left of main is covered by the screen above
         assert!(at_outer_corner(&stacked, 1919, 0)); // main screen sticks out past the smaller one
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::*;
+    fn w(ready: &str) -> Watch {
+        Watch { ready: ready.into(), ..Watch::default() }
+    }
+    #[test]
+    fn families() {
+        assert_eq!(color_family([242, 194, 48]), "yellow"); // amber "New leads"
+        assert_eq!(color_family([255, 235, 59]), "yellow");
+        assert_eq!(color_family([245, 130, 32]), "orange");
+        assert_eq!(color_family([220, 40, 40]), "red");
+        assert_eq!(color_family([40, 170, 80]), "green");
+        assert_eq!(color_family([30, 100, 220]), "blue");
+    }
+    #[test]
+    fn plain_colors_are_not_ready() {
+        for c in [[255, 255, 255], [240, 240, 240], [30, 30, 30], [128, 128, 128], [200, 205, 215], [27, 42, 74]] {
+            assert_eq!(color_family(c), "none", "{c:?}");
+            assert!(!is_ready(&w("yellow"), c, None));
+        }
+    }
+    #[test]
+    fn picked_and_change() {
+        let mut p = w("picked");
+        p.ready_color = Some([242, 194, 48]);
+        assert!(is_ready(&p, [240, 192, 50], None));
+        assert!(!is_ready(&p, [27, 42, 74], None));
+        assert!(is_ready(&w("change"), [242, 194, 48], Some([27, 42, 74])));
+        assert!(!is_ready(&w("change"), [28, 43, 75], Some([27, 42, 74])));
+        assert!(!is_ready(&w("change"), [242, 194, 48], None));
     }
 }

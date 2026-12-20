@@ -304,10 +304,10 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
     <div class="hero-side">
     <p class="lede">Build your own macro: a list of clicks, key presses and typing, each step with its own timing down to the millisecond. Tapline runs it as many times as you like, or watches a button and runs it by itself the moment it changes color.</p>
     <div class="ctas">
-      <a class="btn primary" id="dl-main" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span class="t" id="dl-main-t">Download Tapline<small>Version <span class="ver">1.5.0</span> · Windows and Mac</small></span></a>
+      <a class="btn primary" id="dl-main" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span class="t" id="dl-main-t">Download Tapline<small><span class="ver-wrap" hidden>Version <span class="ver"></span> · </span>Windows and Mac</small></span></a>
       <a class="btn" href="#how">See how it works</a>
     </div>
-    <p class="meta">Free · Version <span class="ver">1.5.0</span> · Windows 10 and 11 · macOS 11 or later, Apple Silicon and Intel · No account</p>
+    <p class="meta">Free · <span class="ver-wrap" hidden>Version <span class="ver"></span> · </span>Windows 10 and 11 · macOS 11 or later, Apple Silicon and Intel · No account</p>
     </div>
   </header>
 
@@ -401,7 +401,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
           <li>Open it. If you see <b>Windows protected your PC</b>, press <b>More info</b>, then <b>Run anyway</b>.</li>
           <li>Tapline installs for your user only, no admin needed, and appears in the Start menu.</li>
         </ol>
-        <a class="btn primary" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Windows-Setup.exe"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg><span class="t">Download for Windows<small>Version <span class="ver">1.5.0</span> · Installer, .exe</small></span></a>
+        <a class="btn primary" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Windows-Setup.exe"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg><span class="t">Download for Windows<small><span class="ver-wrap" hidden>Version <span class="ver"></span> · </span>Installer, .exe</small></span></a>
       </div>
       <div class="panel" id="p-mac" role="tabpanel" aria-labelledby="tab-mac" hidden>
         <ol>
@@ -412,7 +412,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
           <li>For Watch mode, also allow it under <b>Screen Recording</b>, then reopen Tapline. It only reads the area you chose.</li>
           <li>For Record, allow it under <b>Input Monitoring</b>. It only listens while you are recording.</li>
         </ol>
-        <a class="btn primary" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Mac.dmg"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.1-1.2 2.9-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.4-1-2.4-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span class="t">Download for Mac<small>Version <span class="ver">1.5.0</span> · Disk image, .dmg</small></span></a>
+        <a class="btn primary" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Mac.dmg"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8s1.9.8 3.2.8c1.3 0 2.1-1.2 2.9-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.4-1-2.4-3.9zM14 5.5c.7-.8 1.1-1.9 1-3-.9 0-2.1.6-2.8 1.4-.6.7-1.2 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3z"/></svg><span class="t">Download for Mac<small><span class="ver-wrap" hidden>Version <span class="ver"></span> · </span>Disk image, .dmg</small></span></a>
       </div>
       <p class="note">Other versions and release notes are on the <a href="https://github.com/HanyJr/tapline/releases">releases page</a>.</p>
     </div>
@@ -437,7 +437,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
   <section class="final">
     <h2>Give your mouse hand a break.</h2>
     <p>Record your steps, pick how many and press F8, or let Watch start it for you.</p>
-    <div class="ctas"><a class="btn primary" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Windows-Setup.exe">Download for Windows <span class="ver">1.5.0</span></a><a class="btn" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Mac.dmg">Download for Mac <span class="ver">1.5.0</span></a></div>
+    <div class="ctas"><a class="btn primary" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Windows-Setup.exe">Download for Windows<span class="ver-wrap" hidden> <span class="ver"></span></span></a><a class="btn" href="https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Mac.dmg">Download for Mac<span class="ver-wrap" hidden> <span class="ver"></span></span></a></div>
   </section>
 
   <footer><span>Copyright 2026 HanyJr · Tapline 1.3</span><a href="https://github.com/HanyJr/tapline">GitHub</a></footer>
@@ -452,14 +452,19 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
   const ua = navigator.userAgent, isMac = /Mac/.test(ua) && !/iPhone|iPad/.test(ua), isWin = /Windows/.test(ua);
   if (isMac || isWin) {
     $("dl-main").href = isMac ? "https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Mac.dmg" : "https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Windows-Setup.exe";
-    $("dl-main-t").innerHTML = (isMac ? "Download for Mac" : "Download for Windows") + "<small>Free · version <span class=\"ver\">1.5.0</span></small>";
+    $("dl-main-t").innerHTML = (isMac ? "Download for Mac" : "Download for Windows") + "<small>Free<span class=\"ver-wrap\" hidden> · version <span class=\"ver\"></span></span></small>";
   }
   if (isMac) selectTab("mac");
 
   // Show the version of the newest published release on every download button
-  fetch("https://api.github.com/repos/HanyJr/tapline/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+  // GitHub allows 60 lookups an hour per connection. If this one fails, show the last version
+  // this browser saw, or no number at all, never an old one written into the page.
+  const showVer = v => { document.querySelectorAll(".ver").forEach(e => e.textContent = v); document.querySelectorAll(".ver-wrap").forEach(e => e.hidden = !v); };
+  let savedVer = ""; try { savedVer = localStorage.getItem("tapline-version") || ""; } catch {}
+  showVer(/^\d+\.\d+(\.\d+)?$/.test(savedVer) ? savedVer : "");
+  fetch("https://api.github.com/repos/HanyJr/tapline/releases/latest", { cache: "no-store", headers: { Accept: "application/vnd.github+json" } })
     .then(r => r.ok ? r.json() : null)
-    .then(j => { const v = j && String(j.tag_name || "").replace(/^v/, ""); if (/^\d+\.\d+(\.\d+)?$/.test(v)) document.querySelectorAll(".ver").forEach(e => e.textContent = v); })
+    .then(j => { const v = j && String(j.tag_name || "").replace(/^v/, ""); if (/^\d+\.\d+(\.\d+)?$/.test(v)) { showVer(v); try { localStorage.setItem("tapline-version", v); } catch {} } })
     .catch(() => {});
 
   // Install tabs

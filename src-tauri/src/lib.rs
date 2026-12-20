@@ -107,6 +107,7 @@ struct Watch {
     gap_jitter_ms: u32,       // after the first press: a different random extra wait each time
     stop_after_win: bool,     // switch Watch off once it worked
     won_text: String,         // ...which is when this shows up after a press
+    fastest: bool,            // no human-like random waits: press and confirm as fast as possible
 }
 
 impl Default for Watch {
@@ -118,7 +119,7 @@ impl Default for Watch {
             name: "New leads".into(), ready: "yellow".into(), ready_color: None, gap_ms: 3000, wait_min: 250, wait_max: 400,
             confirm: "Confirm".into(), confirm_ms: 2000, enter_fallback: true, stop_texts: vec![], follow_text: String::new(),
             follow_button: String::new(), click_with: "invoke".into(), gap_jitter_ms: 1500, stop_after_win: true,
-            won_text: "was assigned to you".into(),
+            won_text: "was assigned to you".into(), fastest: false,
         }
     }
 }
@@ -221,10 +222,10 @@ impl Settings {
             p.watch.cooldown = p.watch.cooldown.clamp(1.0, 3600.0);
             // Windows starts on "Button by name"; other systems on "Picture anywhere"
             if p.watch.scope.is_none() {
-                p.watch.scope = Some(if cfg!(target_os = "windows") { "name" } else { "anywhere" }.into());
+                p.watch.scope = Some(if cfg!(any(target_os = "windows", target_os = "macos")) { "name" } else { "anywhere" }.into());
             }
-            if !cfg!(target_os = "windows") && p.watch.by_name() {
-                p.watch.scope = Some("anywhere".into()); // by-name needs Windows UI Automation
+            if !cfg!(any(target_os = "windows", target_os = "macos")) && p.watch.by_name() {
+                p.watch.scope = Some("anywhere".into()); // by-name needs UI Automation / macOS Accessibility
             }
             if !["name", "anywhere", "spot"].contains(&p.watch.scope.as_deref().unwrap_or("")) {
                 p.watch.scope = Some("anywhere".into());
@@ -1525,7 +1526,7 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
             }
             last_shot = Instant::now();
             shots += 1;
-            next_gap = Duration::from_millis(w.gap_ms as u64 + rand_between(0, w.gap_jitter_ms) as u64);
+            next_gap = Duration::from_millis(w.gap_ms as u64 + if w.fastest { 0 } else { rand_between(0, w.gap_jitter_ms) as u64 });
             let c = color.unwrap_or([0, 0, 0]);
             if w.action == "steps" {
                 let _ = start_run(&app, "watch");
@@ -1548,8 +1549,11 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
                     target = None;
                     continue;
                 }
-                let wait = rand_between(w.wait_min, w.wait_max);
-                thread::sleep(Duration::from_millis(wait as u64));
+                // Fastest: no wait, Confirm the moment it shows up. Otherwise a human-like random wait
+                let wait = if w.fastest { 0 } else { rand_between(w.wait_min, w.wait_max) };
+                if wait > 0 {
+                    thread::sleep(Duration::from_millis(wait as u64));
+                }
                 let after = Instant::now();
                 let how = if w.confirm.trim().is_empty() {
                     if w.key_after.is_empty() {
@@ -1570,7 +1574,7 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
                                 break;
                             }
                         }
-                        thread::sleep(Duration::from_millis(20));
+                        thread::sleep(Duration::from_millis(if w.fastest { 5 } else { 20 }));
                     }
                     match result {
                         Some(r) => r,

@@ -234,10 +234,10 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
           <div class="row" style="gap:8px;align-items:stretch"><div class="dd" id="wReadyDD" style="flex:1"></div><button class="btn sm" type="button" id="pickColorBtn">Use its color now</button></div>
           <p class="hint" id="readyHint"></p>
           <div class="two" style="margin-top:10px">
-            <div><span class="label">Then wait at least</span><div class="stepper" data-wk="gap_ms" data-label="Wait at least this long between presses, milliseconds"></div><div class="unit">ms between presses</div></div>
-            <div><span class="label">plus a random extra up to</span><div class="stepper" data-wk="gap_jitter_ms" data-label="Random extra wait, milliseconds"></div><div class="unit">ms, different each time</div></div>
+            <div><span class="label" id="gapLabel">Then wait at least</span><div class="stepper" data-wk="gap_ms" data-label="Wait at least this long between presses, milliseconds"></div><div class="unit">ms between presses</div></div>
+            <div id="jitterWrap"><span class="label">plus a random extra up to</span><div class="stepper" data-wk="gap_jitter_ms" data-label="Random extra wait, milliseconds"></div><div class="unit">ms, different each time</div></div>
           </div>
-          <p class="hint">The first press is instant. Later tries wait a slightly different time each time, like a person.</p>
+          <p class="hint" id="gapHint">The first press is instant. Later tries wait a slightly different time each time, like a person.</p>
         </div>
         <div id="picWhen">
         <div id="modeWrap"><div class="seg" role="group" aria-label="When to start"><button type="button" data-mode="match" aria-pressed="true">Looks like the snapshot</button><button type="button" data-mode="change" aria-pressed="false">Changes from it</button></div></div>
@@ -265,8 +265,9 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
           <div style="margin-top:10px" id="keyDelayWrap"><span class="label">Pause before the key</span><div class="stepper" data-wk="key_delay_ms" data-label="Pause before the key, milliseconds"></div><div class="unit">ms</div></div>
         </div>
         <div id="nameDo" hidden>
+          <button class="switch" role="switch" type="button" id="wFastest"><span class="t"><b>Fastest</b><span class="hint" id="fastHint">Off: human-like random waits. On: no waits at all</span></span><span class="track"></span></button>
           <button class="switch" role="switch" type="button" id="wInvoke"><span class="t"><b>Press it without moving the mouse</b><span class="hint">Your mouse stays where it is. Turn off to move the mouse there and click instead.</span></span><span class="track"></span></button>
-          <div class="two" style="margin-top:10px">
+          <div class="two" style="margin-top:10px" id="waitWrap">
             <div><span class="label">Then wait from</span><div class="stepper" data-wk="wait_min" data-label="Shortest wait after pressing, milliseconds"></div><div class="unit">ms</div></div>
             <div><span class="label">to</span><div class="stepper" data-wk="wait_max" data-label="Longest wait after pressing, milliseconds"></div><div class="unit">ms (a random wait in between)</div></div>
           </div>
@@ -376,7 +377,7 @@ const T = window.__TAURI__;
 const handlers = {};
 const fire = (ev, payload) => (handlers[ev] || []).forEach(f => f({ payload }));
 const mock = (() => {
-  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke", gap_jitter_ms: 1500, stop_after_win: true, won_text: "was assigned to you" } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
+  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke", gap_jitter_ms: 1500, stop_after_win: true, won_text: "was assigned to you", fastest: false } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
   let log = [], running = false, stopF = false, watching = false;
   return {
     get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.5.0", autostart: false, running, watching, log, hotkey_ok: true }),
@@ -608,7 +609,7 @@ function renderWatchAction() {
   $("keyDelayWrap").hidden = !w.key_after;
   const hasArea = w.grid && w.grid.length;
   $("actCenterLbl").textContent = nm ? "Press the button" : isAny() ? "Click the button" : "Click the area";
-  $("actHint").textContent = nm ? (act === "steps" ? "When it turns ready, Tapline runs the steps from the Steps tab once." : `When it turns ready, Tapline presses "${w.name || "New leads"}", waits ${w.wait_min ?? 250} to ${w.wait_max ?? 400} ms${(w.confirm || "").trim() ? `, then presses "${w.confirm.trim()}"${w.enter_fallback !== false ? " (or Enter if it doesn't show up)" : ""}` : ""}.`) : act === "center" ? (isAny() ? `When it starts, Tapline clicks the button where it found it${w.key_after ? ` and presses ${w.key_after}` : ""}.` : hasArea ? `When it starts, Tapline clicks the middle of the watched area${w.key_after ? ` and presses ${w.key_after}` : ""}.` : "Tapline will click the middle of the area you select in step 1.")
+  $("actHint").textContent = nm ? (act === "steps" ? "When it turns ready, Tapline runs the steps from the Steps tab once." : `When it turns ready, Tapline presses "${w.name || "New leads"}"${w.fastest ? "" : `, waits ${w.wait_min ?? 250} to ${w.wait_max ?? 400} ms`}${(w.confirm || "").trim() ? `, then presses "${w.confirm.trim()}"${w.enter_fallback !== false ? " (or Enter if it doesn't show up)" : ""}` : ""}.`) : act === "center" ? (isAny() ? `When it starts, Tapline clicks the button where it found it${w.key_after ? ` and presses ${w.key_after}` : ""}.` : hasArea ? `When it starts, Tapline clicks the middle of the watched area${w.key_after ? ` and presses ${w.key_after}` : ""}.` : "Tapline will click the middle of the area you select in step 1.")
     : act === "spot" ? `When it starts, Tapline clicks the spot you set${w.key_after ? ` and presses ${w.key_after}` : ""}.`
     : "When it starts, Tapline runs the steps from the Steps tab once.";
   document.querySelectorAll("[data-wk]").forEach(h => stepper(h, h.dataset.wk, () => w[h.dataset.wk] ?? (h.dataset.wk === "key_delay_ms" ? 300 : 0), v => { w[h.dataset.wk] = v; if (h.dataset.wk === "wait_min" && (w.wait_max ?? 400) < v) w.wait_max = v; if (h.dataset.wk === "wait_max" && (w.wait_min ?? 250) > v) w.wait_min = v; renderWatchAction(); }));
@@ -622,7 +623,7 @@ $("clickSpotBtn").addEventListener("click", async () => {
   catch (e) { $("spotHint").textContent = String(e); $("spotHint").className = "hint err-text"; }
   $("clickSpotBtn").disabled = false; picking = false;
 });
-const nameOK = () => plat === "win" || plat === "preview";
+const nameOK = () => plat === "win" || plat === "mac" || plat === "preview";
 const scopeOf = () => { const s = P().watch.scope || "anywhere"; return s === "name" && !nameOK() ? "anywhere" : s; };
 const isName = () => scopeOf() === "name";
 const isAny = () => scopeOf() === "anywhere";
@@ -641,6 +642,11 @@ function renderName() {
   if (document.activeElement !== $("wFollowText")) $("wFollowText").value = w.follow_text ?? "";
   if (document.activeElement !== $("wFollowBtn")) $("wFollowBtn").value = w.follow_button ?? "";
   if (document.activeElement !== $("wWonText")) $("wWonText").value = w.won_text ?? "was assigned to you";
+  const fast = !!w.fastest;
+  $("wFastest").setAttribute("aria-checked", fast);
+  $("fastHint").textContent = fast ? "On: presses and confirms as fast as possible, no waits" : "Off: human-like random waits. On: no waits at all";
+  $("waitWrap").hidden = fast; $("jitterWrap").hidden = fast;
+  $("gapHint").textContent = fast ? "Fastest is on: every try goes as soon as it's allowed, and Confirm is pressed the moment it shows up." : "The first press is instant. Later tries wait a slightly different time each time, like a person.";
   $("wStopWin").setAttribute("aria-checked", w.stop_after_win !== false); $("wonWrap").hidden = w.stop_after_win === false;
   const items = READY.map(r => r.value === "picked" && w.ready_color ? { ...r, note: "#" + w.ready_color.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase() } : r);
   dropdown($("wReadyDD"), { label: "Color that means ready", value: w.ready || "yellow", items, onPick: v => { if (v === "picked" && !w.ready_color) { $("readyHint").textContent = "Open the page while the button shows the new color, then press Use its color now."; $("readyHint").className = "hint err-text"; return; } w.ready = v; save(); renderName(); } });
@@ -661,6 +667,7 @@ txt("wStops", v => { P().watch.stop_texts = v.split("\n").map(t => t.trim()).fil
 txt("wFollowText", v => { P().watch.follow_text = v.trim(); });
 txt("wFollowBtn", v => { P().watch.follow_button = v.trim(); });
 txt("wWonText", v => { P().watch.won_text = v.trim(); });
+$("wFastest").addEventListener("click", () => { const w = P().watch; w.fastest = !w.fastest; save(); renderName(); renderWatchAction(); });
 $("wStopWin").addEventListener("click", () => { const w = P().watch; w.stop_after_win = w.stop_after_win === false; save(); renderName(); });
 $("wName").addEventListener("blur", () => { if (!$("wName").value.trim()) $("wName").value = "New leads"; });
 $("wInvoke").addEventListener("click", () => { const w = P().watch; w.click_with = (w.click_with || "invoke") === "mouse" ? "invoke" : "mouse"; save(); renderName(); });
@@ -714,7 +721,7 @@ function renderWatchSetup() {
     $("trigHint").className = "hint"; $("trigHint").dataset.auto = "1";
   }
   $("modeWrap").hidden = any;
-  if (isName()) { $("watchBtn").textContent = watching ? "Stop watching" : "Start watching"; $("watchBtn").classList.toggle("stop", watching); $("macWatchNote").hidden = true; renderWatchAction(); renderName(); return; }
+  if (isName()) { $("watchBtn").textContent = watching ? "Stop watching" : "Start watching"; $("watchBtn").classList.toggle("stop", watching); $("macWatchNote").hidden = plat !== "mac"; $("macWatchNote").textContent = "On a Mac, Button by name needs two permissions: System Settings, Privacy & Security, then turn on Tapline under Accessibility and under Screen Recording. Reopen Tapline after."; renderWatchAction(); renderName(); return; }
   drawSnap(); renderWatchAction();
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", (w.mode || "match") === b.dataset.mode));
   $("modeHint").textContent = any
@@ -725,6 +732,7 @@ function renderWatchSetup() {
   $("watchBtn").textContent = watching ? "Stop watching" : "Start watching";
   $("watchBtn").classList.toggle("stop", watching);
   $("macWatchNote").hidden = plat !== "mac";
+  $("macWatchNote").textContent = "On a Mac, Watch needs Screen Recording permission: System Settings, Privacy & Security, Screen Recording. Turn on Tapline, then reopen it.";
 }
 document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
   const w = P().watch, m = b.dataset.mode; if ((w.mode || "match") === m) return;
@@ -850,7 +858,7 @@ $("dlg").addEventListener("keydown", e => { if (e.key === "Escape") closeDlg(und
 const newId = () => "p" + Date.now().toString(36);
 async function presetAction(v) {
   const p = P();
-  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke", gap_jitter_ms: 1500, stop_after_win: true, won_text: "was assigned to you" } }; S.presets.push(np); S.active = np.id; }
+  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke", gap_jitter_ms: 1500, stop_after_win: true, won_text: "was assigned to you", fastest: false } }; S.presets.push(np); S.active = np.id; }
   else if (v === "@dup") { const np = structuredClone(p); np.id = newId(); np.name = (p.name + " copy").slice(0, 40); S.presets.push(np); S.active = np.id; }
   else if (v === "@share") { await sharePreset(p); return; }
   else if (v === "@import") { await importPreset(); return; }

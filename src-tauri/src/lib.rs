@@ -104,6 +104,9 @@ struct Watch {
     follow_text: String,      // when this shows up...
     follow_button: String,    // ...press this button once
     click_with: String,       // "invoke" (no mouse) | "mouse"
+    gap_jitter_ms: u32,       // after the first press: a different random extra wait each time
+    stop_after_win: bool,     // switch Watch off once it worked
+    won_text: String,         // ...which is when this shows up after a press
 }
 
 impl Default for Watch {
@@ -114,7 +117,8 @@ impl Default for Watch {
             scope: None, tpl: vec![], tw: 0, th: 0, tscale: 1.0,
             name: "New leads".into(), ready: "yellow".into(), ready_color: None, gap_ms: 3000, wait_min: 250, wait_max: 400,
             confirm: "Confirm".into(), confirm_ms: 2000, enter_fallback: true, stop_texts: vec![], follow_text: String::new(),
-            follow_button: String::new(), click_with: "invoke".into(),
+            follow_button: String::new(), click_with: "invoke".into(), gap_jitter_ms: 1500, stop_after_win: true,
+            won_text: "was assigned to you".into(),
         }
     }
 }
@@ -240,6 +244,8 @@ impl Settings {
             p.watch.wait_max = p.watch.wait_max.clamp(p.watch.wait_min, 10_000);
             p.watch.confirm_ms = p.watch.confirm_ms.clamp(100, 30_000);
             p.watch.stop_texts = p.watch.stop_texts.iter().map(|t| t.trim().chars().take(200).collect::<String>()).filter(|t| !t.is_empty()).take(10).collect();
+            p.watch.gap_jitter_ms = p.watch.gap_jitter_ms.min(60_000);
+            p.watch.won_text = p.watch.won_text.trim().chars().take(200).collect();
             if p.watch.click_with != "mouse" {
                 p.watch.click_with = "invoke".into();
             }
@@ -1376,16 +1382,32 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
     let mut stale_stop = true; // a stop message already on screen at the start doesn't count
     let mut handled: Vec<(String, Instant)> = Vec::new();
     let mut enigo = new_enigo().ok();
+    // first press: no wait at all. After that: the gap plus a different random extra each time
+    let mut next_gap = Duration::ZERO;
+    let mut shots = 0u32;
+    let mut stale_won: Option<Option<String>> = None; // a "won" message already on screen at the start
+    let mut cfg_at = Instant::now() - Duration::from_secs(10);
+    let mut cfg: Option<(Watch, bool, String)> = None;
+    let finish_with = |text: String| {
+        if sh.watch_gen.load(Ordering::SeqCst) == gen {
+            sh.watching.store(false, Ordering::SeqCst);
+        }
+        emit_watch(&app, WatchStatus { on: false, state: "off", text, diff: None, matched: false });
+        refresh_tray(&app);
+    };
     wlog(&app, "--- Watch ON".into());
 
     while alive() {
-        let (w, notify, pname) = {
+        // settings are read a few times a second, not on every 4 ms check
+        if cfg.is_none() || cfg_at.elapsed() > Duration::from_millis(250) {
+            cfg_at = Instant::now();
             let s = sh.settings.lock().unwrap();
             match s.presets.iter().find(|p| p.id == preset_id) {
-                Some(p) => (p.watch.clone(), s.notify, p.name.clone()),
+                Some(p) => cfg = Some((p.watch.clone(), s.notify, p.name.clone())),
                 None => break,
             }
-        };
+        }
+        let (w, notify, pname) = cfg.clone().unwrap();
         if !w.by_name() {
             break;
         }
@@ -1416,8 +1438,10 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
             continue;
         };
 
-        // stop messages and the follow-up button, a few times a second
-        if last_texts.elapsed() > Duration::from_millis(250) {
+        // stop / won messages and the follow-up button: 4 times a second for 20 s after a press,
+        // otherwise every 2 s, so reading the page never slows down the first press
+        let text_every = if last_shot.elapsed() < Duration::from_secs(20) { 250 } else { 2000 };
+        if last_texts.elapsed() > Duration::from_millis(text_every) {
             last_texts = Instant::now();
             if !w.stop_texts.is_empty() {
                 match u.find_text(t.top, &w.stop_texts) {
@@ -1452,6 +1476,27 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
                     }
                 }
             }
+            // it worked: log it and switch Watch off until it's turned on again
+            if w.stop_after_win && !w.won_text.is_empty() {
+                let now_text = u.find_text(t.top, &[w.won_text.clone()]).map(|(_, full)| full);
+                match &stale_won {
+                    None => stale_won = Some(now_text), // what was already there when Watch started
+                    Some(old) => {
+                        if now_text.is_none() {
+                            stale_won = Some(None);
+                        } else if shots > 0 && now_text != *old && last_shot.elapsed() < Duration::from_secs(30) {
+                            let full = now_text.unwrap_or_default();
+                            wlog(&app, format!("WON: {full}"));
+                            wlog(&app, "--- Watch OFF (got one)".into());
+                            if notify {
+                                let _ = app.notification().builder().title("Tapline").body(format!("Got it: {full}")).show();
+                            }
+                            let _ = app.emit("fired", pname.clone());
+                            return finish_with(format!("Got it. Watch is off: start it again for the next one. ({})", full.chars().take(100).collect::<String>()));
+                        }
+                    }
+                }
+            }
         }
 
         // the colour check: one pixel just inside the button's left edge
@@ -1467,7 +1512,7 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
             }
         }
         let ready = color.map(|c| !hovered && is_ready(&w, c, normal)).unwrap_or(false);
-        let gap_left = Duration::from_millis(w.gap_ms as u64).saturating_sub(last_shot.elapsed());
+        let gap_left = next_gap.saturating_sub(last_shot.elapsed());
 
         if ready && gap_left.is_zero() && !sh.running.load(Ordering::SeqCst) {
             let seen = Instant::now();
@@ -1479,6 +1524,8 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
                 }
             }
             last_shot = Instant::now();
+            shots += 1;
+            next_gap = Duration::from_millis(w.gap_ms as u64 + rand_between(0, w.gap_jitter_ms) as u64);
             let c = color.unwrap_or([0, 0, 0]);
             if w.action == "steps" {
                 let _ = start_run(&app, "watch");
@@ -1564,7 +1611,8 @@ fn name_watch(app: AppHandle, sh: Arc<Shared>, gen: u64, preset_id: String) {
             };
             status(if covered { "reset" } else if gap_left.is_zero() { "armed" } else { "cooldown" }, text);
         }
-        thread::sleep(Duration::from_millis(20));
+        // every 4 ms while it can fire, so the first press comes right after the colour changes
+        thread::sleep(Duration::from_millis(if covered || !gap_left.is_zero() { 20 } else { 4 }));
     }
     wlog(&app, "--- Watch OFF".into());
 }

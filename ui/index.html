@@ -233,7 +233,11 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
           <span class="label">It turns</span>
           <div class="row" style="gap:8px;align-items:stretch"><div class="dd" id="wReadyDD" style="flex:1"></div><button class="btn sm" type="button" id="pickColorBtn">Use its color now</button></div>
           <p class="hint" id="readyHint"></p>
-          <div style="margin-top:10px"><span class="label">At most once every</span><div class="stepper" data-wk="gap_ms" data-label="At most once every, milliseconds"></div><div class="unit">ms</div></div>
+          <div class="two" style="margin-top:10px">
+            <div><span class="label">Then wait at least</span><div class="stepper" data-wk="gap_ms" data-label="Wait at least this long between presses, milliseconds"></div><div class="unit">ms between presses</div></div>
+            <div><span class="label">plus a random extra up to</span><div class="stepper" data-wk="gap_jitter_ms" data-label="Random extra wait, milliseconds"></div><div class="unit">ms, different each time</div></div>
+          </div>
+          <p class="hint">The first press is instant. Later tries wait a slightly different time each time, like a person.</p>
         </div>
         <div id="picWhen">
         <div id="modeWrap"><div class="seg" role="group" aria-label="When to start"><button type="button" data-mode="match" aria-pressed="true">Looks like the snapshot</button><button type="button" data-mode="change" aria-pressed="false">Changes from it</button></div></div>
@@ -278,6 +282,8 @@ kbd{font:600 11px var(--font);padding:1px 6px;border-radius:5px;border:1px solid
 
       <div class="card" id="nameMore" hidden>
         <span class="label">Extras</span>
+        <button class="switch" role="switch" type="button" id="wStopWin"><span class="t"><b>Stop watching after I get one</b><span class="hint">Watch turns itself off; start it again for the next one</span></span><span class="track"></span></button>
+        <div id="wonWrap"><label class="label" for="wWonText">It worked when this shows up</label><input class="field" id="wWonText" type="text" maxlength="200" spellcheck="false" autocomplete="off" placeholder="was assigned to you"></div>
         <label class="label" for="wStops">Switch Watch off when any of these words show up</label>
         <textarea class="codebox" id="wStops" rows="3" spellcheck="false" placeholder="One per line, for example:&#10;You have reached the limit" style="min-height:70px"></textarea>
         <div class="two" style="margin-top:10px">
@@ -370,7 +376,7 @@ const T = window.__TAURI__;
 const handlers = {};
 const fire = (ev, payload) => (handlers[ev] || []).forEach(f => f({ payload }));
 const mock = (() => {
-  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke" } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
+  let st = { presets: [{ id: "p1", name: "New leads", steps: [{ kind: "click", x: 812, y: 244, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke", gap_jitter_ms: 1500, stop_after_win: true, won_text: "was assigned to you" } }], active: "p1", hotkey: "F8", sound: true, notify: true, tray_on_close: true, corner_stop: true };
   let log = [], running = false, stopF = false, watching = false;
   return {
     get_all: async () => ({ settings: structuredClone(st), platform: "preview", version: "1.5.0", autostart: false, running, watching, log, hotkey_ok: true }),
@@ -415,7 +421,7 @@ const KEYS = ["Enter", "Tab", "Space", "Escape", "Backspace", "Delete", "Up", "D
   ...Array.from({ length: 12 }, (_, i) => "F" + (i + 1)), ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split("")];
 const FKEYS = Array.from({ length: 12 }, (_, i) => "F" + (i + 1));
 const modLabel = m => m === "Cmd" ? (plat === "mac" ? "Cmd" : "Win") : m === "Alt" && plat === "mac" ? "Option" : m;
-const LIMITS = { key_delay_ms: [0, 60000, 50, 0], retries: [1, 10, 1, 0], verify_secs: [0.2, 30, .5, 1], rounds: [1, 999, 1, 0], round_wait: [0, 600, .5, 1], tolerance: [1, 100, 1, 0], cooldown: [1, 3600, 1, 0], delay: [0, 60, .1, 1], secs: [0, 600, .5, 1], travel_ms: [0, 5000, 50, 0], gap_ms: [500, 600000, 500, 0], wait_min: [0, 10000, 50, 0], wait_max: [0, 10000, 50, 0], confirm_ms: [100, 30000, 250, 0] };
+const LIMITS = { key_delay_ms: [0, 60000, 50, 0], retries: [1, 10, 1, 0], verify_secs: [0.2, 30, .5, 1], rounds: [1, 999, 1, 0], round_wait: [0, 600, .5, 1], tolerance: [1, 100, 1, 0], cooldown: [1, 3600, 1, 0], delay: [0, 60, .1, 1], secs: [0, 600, .5, 1], travel_ms: [0, 5000, 50, 0], gap_ms: [500, 600000, 500, 0], gap_jitter_ms: [0, 60000, 250, 0], wait_min: [0, 10000, 50, 0], wait_max: [0, 10000, 50, 0], confirm_ms: [100, 30000, 250, 0] };
 const clampV = (k, v) => { const [mn, mx, , dp] = LIMITS[k]; v = parseFloat(String(v).replace(",", ".")); if (isNaN(v)) v = mn; v = Math.min(mx, Math.max(mn, v)); return dp ? Math.round(v * 10) / 10 : Math.round(v); };
 
 // Take what the backend saved without swapping objects, so open controls keep editing the live settings.
@@ -634,6 +640,8 @@ function renderName() {
   if (document.activeElement !== $("wStops")) $("wStops").value = (w.stop_texts || []).join("\n");
   if (document.activeElement !== $("wFollowText")) $("wFollowText").value = w.follow_text ?? "";
   if (document.activeElement !== $("wFollowBtn")) $("wFollowBtn").value = w.follow_button ?? "";
+  if (document.activeElement !== $("wWonText")) $("wWonText").value = w.won_text ?? "was assigned to you";
+  $("wStopWin").setAttribute("aria-checked", w.stop_after_win !== false); $("wonWrap").hidden = w.stop_after_win === false;
   const items = READY.map(r => r.value === "picked" && w.ready_color ? { ...r, note: "#" + w.ready_color.map(v => v.toString(16).padStart(2, "0")).join("").toUpperCase() } : r);
   dropdown($("wReadyDD"), { label: "Color that means ready", value: w.ready || "yellow", items, onPick: v => { if (v === "picked" && !w.ready_color) { $("readyHint").textContent = "Open the page while the button shows the new color, then press Use its color now."; $("readyHint").className = "hint err-text"; return; } w.ready = v; save(); renderName(); } });
   $("readyHint").className = "hint";
@@ -652,6 +660,8 @@ txt("wConfirm", v => { P().watch.confirm = v.trim(); $("wEnterFb").hidden = !v.t
 txt("wStops", v => { P().watch.stop_texts = v.split("\n").map(t => t.trim()).filter(Boolean).slice(0, 10); });
 txt("wFollowText", v => { P().watch.follow_text = v.trim(); });
 txt("wFollowBtn", v => { P().watch.follow_button = v.trim(); });
+txt("wWonText", v => { P().watch.won_text = v.trim(); });
+$("wStopWin").addEventListener("click", () => { const w = P().watch; w.stop_after_win = w.stop_after_win === false; save(); renderName(); });
 $("wName").addEventListener("blur", () => { if (!$("wName").value.trim()) $("wName").value = "New leads"; });
 $("wInvoke").addEventListener("click", () => { const w = P().watch; w.click_with = (w.click_with || "invoke") === "mouse" ? "invoke" : "mouse"; save(); renderName(); });
 $("wEnterFb").addEventListener("click", () => { const w = P().watch; w.enter_fallback = w.enter_fallback === false; save(); renderName(); });
@@ -840,7 +850,7 @@ $("dlg").addEventListener("keydown", e => { if (e.key === "Escape") closeDlg(und
 const newId = () => "p" + Date.now().toString(36);
 async function presetAction(v) {
   const p = P();
-  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke" } }; S.presets.push(np); S.active = np.id; }
+  if (v === "@new") { const n = await ask("New preset name", "My preset"); if (!n) return; const np = { id: newId(), name: n.slice(0, 40), steps: [{ kind: "click", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }, { kind: "key", x: null, y: null, button: "left", key: "Enter", mods: [], text: "", secs: 1, delay: .3, travel_ms: 0, verify: false, retries: 2, verify_secs: 2 }], rounds: 2, round_wait: 2, watch: { x: null, y: null, w: 1, h: 1, color: null, grid: [], gw: 0, gh: 0, mode: "match", tolerance: 12, cooldown: 10, scope: "name", tpl: [], tw: 0, th: 0, tscale: 1, action: "center", spot_x: null, spot_y: null, button: "left", travel_ms: 0, key_after: "Enter", key_delay_ms: 300, name: "New leads", ready: "yellow", ready_color: null, gap_ms: 3000, wait_min: 250, wait_max: 400, confirm: "Confirm", confirm_ms: 2000, enter_fallback: true, stop_texts: [], follow_text: "", follow_button: "", click_with: "invoke", gap_jitter_ms: 1500, stop_after_win: true, won_text: "was assigned to you" } }; S.presets.push(np); S.active = np.id; }
   else if (v === "@dup") { const np = structuredClone(p); np.id = newId(); np.name = (p.name + " copy").slice(0, 40); S.presets.push(np); S.active = np.id; }
   else if (v === "@share") { await sharePreset(p); return; }
   else if (v === "@import") { await importPreset(); return; }

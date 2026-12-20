@@ -462,10 +462,15 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
   const showVer = v => { document.querySelectorAll(".ver").forEach(e => e.textContent = v); document.querySelectorAll(".ver-wrap").forEach(e => e.hidden = !v); };
   let savedVer = ""; try { savedVer = localStorage.getItem("tapline-version") || ""; } catch {}
   showVer(/^\d+\.\d+(\.\d+)?$/.test(savedVer) ? savedVer : "");
+  // version.json lives on this website (no lookup limit) and is updated with every release;
+  // GitHub's API is asked too, and the newer of the two wins.
+  const okVer = v => /^\d+\.\d+(\.\d+)?$/.test(v || "");
+  const newerVer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+  let bestVer = okVer(savedVer) ? savedVer : "";
+  const offerVer = v => { v = String(v || "").replace(/^v/, ""); if (!okVer(v) || (bestVer && !newerVer(v, bestVer))) return; bestVer = v; showVer(v); try { localStorage.setItem("tapline-version", v); } catch {} };
+  fetch("version.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && offerVer(j.version)).catch(() => {});
   fetch("https://api.github.com/repos/HanyJr/tapline/releases/latest", { cache: "no-store", headers: { Accept: "application/vnd.github+json" } })
-    .then(r => r.ok ? r.json() : null)
-    .then(j => { const v = j && String(j.tag_name || "").replace(/^v/, ""); if (/^\d+\.\d+(\.\d+)?$/.test(v)) { showVer(v); try { localStorage.setItem("tapline-version", v); } catch {} } })
-    .catch(() => {});
+    .then(r => r.ok ? r.json() : null).then(j => j && offerVer(j.tag_name)).catch(() => {});
 
   // Install tabs
   function selectTab(name) {

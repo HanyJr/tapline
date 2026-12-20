@@ -2119,6 +2119,124 @@ fn close_mini(app: AppHandle, open_main: bool) {
 }
 
 /// Called by the window when GitHub has a newer version, so the tray can offer it too.
+
+// ---------------------------------------------------------------- update from inside the app
+
+/// Files Tapline downloads itself don't get Windows' "came from another computer" block
+/// (or the Mac quarantine), so updates install without Unblock / Open Anyway.
+const UPDATE_WIN: &str = "https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Windows-Setup.exe";
+const UPDATE_MAC: &str = "https://github.com/HanyJr/tapline/releases/latest/download/Tapline-Mac.dmg";
+
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Serialize)]
+struct UpdStage {
+    stage: &'static str, // "download" | "install" | "error"
+    text: String,
+}
+
+fn upd(app: &AppHandle, stage: &'static str, text: impl Into<String>) {
+    let _ = app.emit("update-stage", UpdStage { stage, text: text.into() });
+}
+
+#[cfg(target_os = "windows")]
+fn download_to(url: &str, path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows_sys::Win32::System::Com::Urlmon::URLDownloadToFileW;
+    let w = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+    let u = w(std::ffi::OsStr::new(url));
+    let p = w(path.as_os_str());
+    let _ = std::fs::remove_file(path);
+    // Windows' own downloader: uses the computer's proxy settings, like the browser
+    let hr = unsafe {
+        CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        URLDownloadToFileW(std::ptr::null_mut(), u.as_ptr(), p.as_ptr(), 0, std::ptr::null_mut())
+    };
+    if hr != 0 {
+        return Err(format!("Download failed (code {:#X})", hr as u32));
+    }
+    // make sure no "came from another computer" mark is left on it
+    let _ = std::fs::remove_file(format!("{}:Zone.Identifier", path.display()));
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn download_to(url: &str, path: &std::path::Path) -> Result<(), String> {
+    let out = std::process::Command::new("curl")
+        .args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"])
+        .arg(path)
+        .arg(url)
+        .output()
+        .map_err(|e| format!("Download failed: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("Download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(())
+}
+
+fn do_update(app: &AppHandle, version: &str) -> Result<(), String> {
+    let dir = std::env::temp_dir().join("tapline-update");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let label = if version.is_empty() { "the new version".to_string() } else { format!("Tapline {version}") };
+    upd(app, "download", format!("Downloading {label}..."));
+    if cfg!(target_os = "windows") {
+        let path = dir.join("Tapline-Windows-Setup.exe");
+        download_to(UPDATE_WIN, &path)?;
+        let head = std::fs::read(&path).map_err(|e| e.to_string())?;
+        if head.len() < 1_000_000 || !head.starts_with(b"MZ") {
+            return Err("The download didn't finish properly. Try again.".into());
+        }
+        upd(app, "install", format!("Installing {label}. Tapline closes and opens again by itself."));
+        // /P: progress bar only, /UPDATE: keep everything, /R: open Tapline again when done
+        std::process::Command::new(&path).args(["/P", "/UPDATE", "/R"]).spawn().map_err(|e| format!("Couldn't start the installer: {e}"))?;
+        thread::sleep(Duration::from_millis(700));
+        app.exit(0);
+        Ok(())
+    } else if cfg!(target_os = "macos") {
+        let dmg = dir.join("Tapline-Mac.dmg");
+        download_to(UPDATE_MAC, &dmg)?;
+        // the running app bundle: .../Tapline.app/Contents/MacOS/tapline
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let bundle = exe.ancestors().nth(3).filter(|p| p.extension().map(|e| e == "app").unwrap_or(false)).ok_or("Tapline isn't running from an app bundle")?.to_path_buf();
+        let mnt = dir.join("mnt");
+        let _ = std::process::Command::new("hdiutil").arg("detach").arg(&mnt).args(["-force", "-quiet"]).status();
+        let ok = std::process::Command::new("hdiutil").arg("attach").arg(&dmg).args(["-nobrowse", "-quiet", "-noautoopen", "-mountpoint"]).arg(&mnt).status().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            return Err("Couldn't open the downloaded disk image".into());
+        }
+        let new_app = std::fs::read_dir(&mnt).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).find(|p| p.extension().map(|e| e == "app").unwrap_or(false)).ok_or("No app found in the download")?;
+        upd(app, "install", format!("Installing {label}. Tapline closes and opens again by itself."));
+        let q = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', "'\\''"));
+        let script = format!(
+            "sleep 1; rm -rf {b}.old; mv {b} {b}.old && ditto {n} {b} && rm -rf {b}.old || mv {b}.old {b}; hdiutil detach {m} -quiet; xattr -dr com.apple.quarantine {b} 2>/dev/null; open {b}",
+            b = q(&bundle),
+            n = q(&new_app),
+            m = q(&mnt)
+        );
+        std::process::Command::new("/bin/sh").args(["-c", &script]).spawn().map_err(|e| e.to_string())?;
+        thread::sleep(Duration::from_millis(300));
+        app.exit(0);
+        Ok(())
+    } else {
+        Err("Updating from inside the app works on Windows and Mac".into())
+    }
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return Err("Already updating".into());
+    }
+    let app2 = app.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || do_update(&app2, &version)).await.map_err(|e| e.to_string()).and_then(|r| r);
+    UPDATING.store(false, Ordering::SeqCst);
+    if let Err(e) = &r {
+        upd(&app, "error", e.clone());
+    }
+    r
+}
+
 #[tauri::command]
 fn set_update(sh: Sh, version: String, url: String) {
     if !url.starts_with("https://github.com/HanyJr/tapline") {
@@ -2261,7 +2379,9 @@ pub fn run_app() {
                         let _ = app.emit("check-updates", ());
                     }
                     "update" => {
-                        let url = app.state::<Arc<Shared>>().update_url.lock().unwrap().clone();
+                        show_main(app);
+                        let _ = app.emit("do-update", ());
+                        let url: Option<String> = None;
                         if let Some(u) = url {
                             let _ = app.opener().open_url(u, None::<&str>);
                         }
@@ -2379,6 +2499,7 @@ pub fn run_app() {
             close_mini,
             copy_text,
             set_update,
+            install_update,
             run,
             stop,
             set_watch,

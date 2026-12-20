@@ -115,6 +115,8 @@ input{font:inherit;color:var(--text)}
 .codebox{width:100%;min-height:110px;border-radius:var(--r-md);border:1px solid var(--border);background:var(--raised);color:var(--text);padding:10px 12px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical;word-break:break-all;user-select:text;-webkit-user-select:text}
 .codebox:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 @media(max-width:470px){.brand small{display:none}}
+.linkbtn{border:0;background:none;padding:0;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
+.linkbtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .upd-badge{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border-radius:99px;border:0;background:var(--accent);color:var(--on-accent);font:700 12px var(--font);white-space:nowrap;cursor:pointer}
 .upd-badge i{width:7px;height:7px;border-radius:50%;background:currentColor;animation:pulse 1.4s infinite}
 .tabdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--danger);margin-left:6px;vertical-align:middle}
@@ -392,6 +394,7 @@ const mock = (() => {
     set_watch: async ({ on }) => { const pw = st.presets.find(p => p.id === st.active).watch; if (on && pw.scope !== "name" && !pw.grid.length) throw "Select the area to watch first"; watching = on; fire("watch", on ? { on: true, state: "armed", text: "Watching for the snapshot", diff: .62, matched: false } : { on: false, state: "off", text: "Watch is off", diff: null, matched: false }); },
     preview_steps: async () => st.presets.find(p => p.id === st.active).steps.filter(s => s.kind === "click" && s.x != null).length || Promise.reject("No click spots to show yet"),
     show_mini: async () => {}, copy_text: async () => {}, set_update: async () => {},
+    install_update: async () => { fire("update-stage", { stage: "download", text: "Downloading Tapline 9.0.0..." }); await new Promise(z => setTimeout(z, 300)); throw "Download failed (code 0x800C0005)"; },
     set_autostart: async ({ on }) => on, clear_log: async () => { log = []; }, open_url: async () => {},
   };
 })();
@@ -908,7 +911,7 @@ $("autostart").addEventListener("click", async () => { const want = $("autostart
 // ---------- updates ----------
 const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 let updUrl = "https://github.com/HanyJr/tapline/releases/latest";
-let lastCheckAt = 0;
+let lastCheckAt = 0, latestVer = "", updating = false;
 async function checkUpdates(manual) {
   const btn = $("checkUpd");
   if (manual) { btn.disabled = true; btn.textContent = "Checking..."; $("updMsg").textContent = "Asking GitHub for the newest version..."; $("updMsg").className = "hint"; }
@@ -919,10 +922,10 @@ async function checkUpdates(manual) {
     const j = await r.json(); const latest = String(j.tag_name || "").replace(/^v/, "");
     lastCheckAt = Date.now();
     if (latest && newer(latest, ver)) {
-      updUrl = j.html_url || updUrl; $("updateText").textContent = `Tapline ${latest} is available`; $("update").hidden = false;
+      latestVer = latest; updUrl = j.html_url || updUrl; $("updateText").textContent = `Tapline ${latest} is available`; $("update").hidden = false;
       $("updBadge").hidden = false; $("updBadgeText").textContent = "Update"; $("updBadge").title = `Tapline ${latest} is ready to download`; $("setDot").hidden = false;
-      $("updMsg").textContent = `Version ${latest} is available. Download it and install it over this one; your settings stay.`; $("updMsg").className = "hint ok-text";
-      $("updDl").hidden = false; $("updDl").textContent = `Download ${latest}`;
+      $("updMsg").textContent = `Version ${latest} is available. Tapline downloads and installs it by itself; your settings stay.`; $("updMsg").className = "hint ok-text";
+      $("updDl").hidden = false; $("updDl").textContent = `Update to ${latest} now`; $("updateBtn").textContent = "Update now";
       call("set_update", { version: latest, url: updUrl }).catch(() => {});
     } else {
       $("updDl").hidden = true;
@@ -933,9 +936,25 @@ async function checkUpdates(manual) {
   }
   if (manual) { btn.disabled = false; btn.textContent = "Check for updates"; }
 }
-$("updateBtn").addEventListener("click", () => call("open_url", { url: updUrl }));
-$("updBadge").addEventListener("click", () => call("open_url", { url: updUrl }));
-$("updDl").addEventListener("click", () => call("open_url", { url: updUrl }));
+// Tapline downloads and installs the update itself, so Windows doesn't ask to Unblock it
+async function doUpdate() {
+  if (updating) return;
+  if (plat !== "win" && plat !== "mac") { call("open_url", { url: updUrl }); return; }
+  updating = true; selectTab("settings"); document.querySelector("main").scrollTop = 99999;
+  ["updDl", "updateBtn", "updBadge"].forEach(id => $(id).disabled = true);
+  $("updMsg").textContent = `Downloading Tapline ${latestVer}...`; $("updMsg").className = "hint";
+  try { await call("install_update", { version: latestVer }); }
+  catch (e) {
+    $("updMsg").innerHTML = `${esc(String(e))} <button class="linkbtn" type="button" id="updBrowser">Download in the browser instead</button>`; $("updMsg").className = "hint err-text";
+    $("updBrowser").addEventListener("click", () => call("open_url", { url: updUrl }));
+  }
+  ["updDl", "updateBtn", "updBadge"].forEach(id => $(id).disabled = false); updating = false;
+}
+on("update-stage", ({ payload }) => { if (payload.stage !== "error") { $("updMsg").textContent = payload.text; $("updMsg").className = "hint" + (payload.stage === "install" ? " ok-text" : ""); } });
+on("do-update", () => doUpdate());
+$("updateBtn").addEventListener("click", doUpdate);
+$("updBadge").addEventListener("click", doUpdate);
+$("updDl").addEventListener("click", doUpdate);
 on("check-updates", () => { selectTab("settings"); document.querySelector("main").scrollTop = 99999; checkUpdates(true); });
 $("checkUpd").addEventListener("click", () => checkUpdates(true));
 

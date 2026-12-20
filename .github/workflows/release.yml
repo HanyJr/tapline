@@ -73,7 +73,7 @@ jobs:
             **Windows:** download `Tapline-Windows-Setup.exe`
             **Mac (Apple Silicon and Intel):** download `Tapline-Mac.dmg`
 
-            New in this version: Watch a button by its name (Windows), picture search anywhere on both screens, Watch log with timings, and a fix for settings that sometimes didn't save.
+            New in this version: updates install from inside Tapline (no more Unblock), Watch a button by its name (Windows), picture search anywhere on both screens, Watch log with timings, and a fix for settings that sometimes didn't save.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

@@ -1,6 +1,6 @@
 [package]
 name = "tapline"
-version = "1.5.1"
+version = "1.5.2"
 description = "Tapline - repeat a click and Enter, as many times as you need"
 authors = ["HanyJr"]
 edition = "2021"
@@ -29,7 +29,7 @@ x11rb = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 uiautomation = "0.26"
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_Urlmon"] }
 
 
 [profile.release]

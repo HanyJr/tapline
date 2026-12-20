@@ -73,7 +73,7 @@ jobs:
             **Windows:** download `Tapline-Windows-Setup.exe`
             **Mac (Apple Silicon and Intel):** download `Tapline-Mac.dmg`
 
-            New in this version: Watch mode, multi-step sequences, presets, mouse travel time, custom start/stop key, emergency stop, sound and notification, run history, tray / menu bar mode, open at login and update notices.
+            New in this version: Watch a button by its name (Windows), picture search anywhere on both screens, Watch log with timings, and a fix for settings that sometimes didn't save.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
@@ -98,4 +98,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ulogs" && cp upload.log "$RUNNER_TEMP/ulogs/" && cd "$RUNNER_TEMP/ulogs"
           git init -q -b logs && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "upload log"
           git push -fq "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}" logs:ci-logs-upload-${{ runner.os }}
+          exit 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release and delete old drafts
+        id: pub
+        continue-on-error: true
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: bash .github/publish.sh 2>&1 | tee publish.log; exit ${PIPESTATUS[0]}
+
+      - name: Save publish log to a branch
+        if: steps.pub.outcome == 'failure'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/plogs" && cp publish.log "$RUNNER_TEMP/plogs/" && cd "$RUNNER_TEMP/plogs"
+          git init -q -b logs && git add . && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "publish log"
+          git push -fq "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}" logs:ci-logs-publish
           exit 1
